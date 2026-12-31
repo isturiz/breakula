@@ -20,6 +20,35 @@ pub fn in_words(time: i64, spanish: bool) -> str {
     "$hours h $minutes min"
 }
 
+// The first line of the menu says how long something lasts, and macOS asks for it when the menu opens, where nothing of the app can be reached. So the line keeps all that it needs in its number.
+
+/// A status and its language as a number, with the time when it ends instead of what is left.
+pub fn Status.number(s: Status, now: i64, spanish: bool) -> i64 {
+    let (kind, end): (i64, i64) = match s {
+        .Next { left } => (0, now + left)
+        .Asking => (1, 0)
+        .Resting { left } => (2, now + left)
+        .Off => (3, 0)
+        .OffFor { left } => (4, now + left)
+        .Closed => (5, 0)
+    }
+    end * 16 + kind * 2 + if spanish { 1 } else { 0 }
+}
+
+/// What the line with this number says now.
+pub fn status_text(number: i64, now: i64) -> str {
+    let left = std.num.max(number / 16 - now, 0)
+    let s: Status = match number % 16 / 2 {
+        1 => .Asking
+        2 => .Resting { left }
+        3 => .Off
+        4 => .OffFor { left }
+        5 => .Closed
+        _ => .Next { left }
+    }
+    s.text(number % 2 == 1)
+}
+
 /// The first line of the menu.
 pub fn Status.text(s: Status, spanish: bool) -> str {
     match s {

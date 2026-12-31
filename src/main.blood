@@ -11,14 +11,22 @@ priv const TYPING: i64 = 1_500
 /// How long the bar stays when it only says something.
 priv const TOLD: i64 = 8_000
 
+/// What decides which lines the menu has.
+@derive(Copy, Eq)
+priv struct Lines { resting: bool, ends: bool, off: bool }
+
 /// All that the app remembers.
 pub struct State {
     pub kit: Kit
     store: Obj
     pub settings: Settings
     pub timer: Timer
-    /// The button in the menu bar with its icon.
+    /// The icon in the menu bar.
     item: Obj
+    /// Its menu, which stays on it: macOS stops hearing clicks on an icon when its menu is taken away.
+    pub menu: Obj
+    /// What the lines of the menu were made for.
+    lines: Option<Lines> = .None
     pub bar: Option<Bar> = .None
     pub cards: Vec<Card> = []
     /// When the cards came.
@@ -65,13 +73,13 @@ pub fn State.open(kit: Kit, store: Obj) -> State needs { Mac, std.Unsafe } {
         Mac.set_tip(button, ns("Breakula"))
         Mac.set_spoken(button, ns("Breakula"))
         if menu_icon() is .Some(icon) { Mac.set_image(button, icon) }
-        Mac.set_target(button, kit.hearer.target)
-        Mac.set_action(button, kit.hearer.action)
-        Mac.set_tag(button, Command.OpenMenu.number())
-        // When either button of the mouse goes down, as menus do.
-        let _ = Mac.act_on(button, 2 | 8)
     }
-    State { kit, store, settings: move settings, timer: move timer, item }
+    let menu = Mac.make(Mac.menu_class())
+    Mac.set_delegate(menu, kit.hearer.target)
+    Mac.set_menu(item, menu)
+    let s = State { kit, store, settings: move settings, timer: move timer, item, menu }
+    s.write_menu(moment(s.settings))
+    s
 }
 
 /// What the timer has to know now.
@@ -169,6 +177,7 @@ priv fn State.agree(mut s: State, m: Moment) needs { Mac, std.Unsafe } {
 
     if s.toast.is_some() && m.now >= s.toast_until { s.close_toast() }
     if Mac.item_button(s.item) is .Some(button) { Mac.set_dim(button, s.timer.off != .No || !m.open) }
+    s.write_menu(m)
     if s.timer.off == .No && (!s.settings.on || s.settings.off_until.is_some()) { s.remember(.No) }
 }
 
@@ -220,7 +229,6 @@ priv fn State.hear_keys(mut s: State, e: Obj) -> bool needs { Mac, std.Unsafe } 
 pub fn State.obey(mut s: State, c: Command) needs { Everything, std.Unsafe } {
     let now = clock_now()
     match c {
-        .OpenMenu => s.open_menu()
         .StartNow => if !(s.timer.phase is .Resting { .. }) { let e = s.timer.begin(now, s.settings); s.react(e) }
         .Snooze => s.timer.snooze(now, s.settings)
         .Skip => s.timer.skip(now, s.settings)
@@ -335,46 +343,37 @@ priv fn add_line(menu: Obj, kit: Kit, title: str, c: Option<Command>, key: str =
 
 priv fn add_separator(menu: Obj) needs { Mac } { Mac.add_line(menu, Mac.separator(Mac.line_class())) }
 
-/// The menu as things are now. Whoever asks releases it.
-pub fn State.menu(s: State) -> Obj needs { Mac } {
+/// Makes the menu agree with the timer. Its lines are made again only when others are needed, and the first one is written when it opens.
+priv fn State.write_menu(mut s: State, m: Moment) needs { Mac } {
     let k = s.kit
-    let menu = Mac.make(Mac.menu_class())
-    let _ = add_line(menu, k, s.timer.status(moment(s.settings)).text(k.spanish), .None)
-    add_separator(menu)
-    if s.timer.phase is .Resting { .. } {
-        if s.settings.ends { let _ = add_line(menu, k, k.say("End Break", "Terminar pausa"), .Some(.EndRest)) }
-    } else { let _ = add_line(menu, k, k.say("Start Break Now", "Empezar una pausa ahora"), .Some(.StartNow)) }
-    if s.timer.off != .No { let _ = add_line(menu, k, k.say("Turn Breaks On", "Activar pausas"), .Some(.TurnOn)) } else {
-        let off = add_line(menu, k, k.say("Turn Breaks Off", "Desactivar pausas"), .None)
-        let times = Mac.make(Mac.menu_class())
-        for (c, title) in [
-            (Command.Off30, k.say("For 30 Minutes", "Durante 30 minutos")), (.Off60, k.say("For 1 Hour", "Durante 1 hora")), (.Off120, k.say("For 2 Hours", "Durante 2 horas"))
-            (.Off240, k.say("For 4 Hours", "Durante 4 horas")), (.OffToday, k.say("For the Rest of the Day", "Durante el resto del día")), (.OffAlways, k.say("Until I Turn Them On", "Hasta que las active"))
-        ] { let _ = add_line(times, k, title, .Some(c)) }
-        Mac.set_submenu(off, times)
-        Mac.release(times)
+    let menu = s.menu
+    let lines = Lines { resting: s.timer.phase is .Resting { .. }, ends: s.settings.ends, off: s.timer.off != .No }
+    if s.lines != .Some(lines) {
+        s.lines = .Some(lines)
+        Mac.empty_menu(menu)
+        let _ = add_line(menu, k, "", .None)
+        add_separator(menu)
+        if !lines.resting { let _ = add_line(menu, k, k.say("Start Break Now", "Empezar una pausa ahora"), .Some(.StartNow)) } else if lines.ends { let _ = add_line(menu, k, k.say("End Break", "Terminar pausa"), .Some(.EndRest)) }
+        if lines.off { let _ = add_line(menu, k, k.say("Turn Breaks On", "Activar pausas"), .Some(.TurnOn)) } else { add_times(menu, k) }
+        add_separator(menu)
+        let _ = add_line(menu, k, k.say("Settings…", "Ajustes…"), .Some(.Preferences), ",")
+        let _ = add_line(menu, k, k.say("About Breakula", "Acerca de Breakula"), .Some(.About))
+        add_separator(menu)
+        let _ = add_line(menu, k, k.say("Quit Breakula", "Salir de Breakula"), .Some(.Quit), "q")
     }
-    add_separator(menu)
-    let _ = add_line(menu, k, k.say("Settings…", "Ajustes…"), .Some(.Preferences), ",")
-    let _ = add_line(menu, k, k.say("About Breakula", "Acerca de Breakula"), .Some(.About))
-    add_separator(menu)
-    let _ = add_line(menu, k, k.say("Quit Breakula", "Salir de Breakula"), .Some(.Quit), "q")
-    menu
+    Mac.set_tag(Mac.line_at(menu, 0), s.timer.status(m).number(m.now, k.spanish))
 }
 
-/// Shows the menu below the icon. It's made each time, so that it says what is true then.
-priv fn State.open_menu(s: State) needs { Mac } {
-    let .Some(button) = Mac.item_button(s.item) else { return }
-    let menu = s.menu()
-    s.pop_up(menu, button)
-    Mac.release(menu)
-}
-
-/// Opens a menu below the icon, and comes back when it's closed.
-pub fn State.pop_up(s: State, menu: Obj, button: Obj) needs { Mac } {
-    Mac.set_menu(s.item, .Some(menu))
-    Mac.click(button, .None)
-    Mac.set_menu(s.item, .None)
+/// The line that turns the breaks off, with for how long.
+priv fn add_times(menu: Obj, k: Kit) needs { Mac } {
+    let off = add_line(menu, k, k.say("Turn Breaks Off", "Desactivar pausas"), .None)
+    let times = Mac.make(Mac.menu_class())
+    for (c, title) in [
+        (Command.Off30, k.say("For 30 Minutes", "Durante 30 minutos")), (.Off60, k.say("For 1 Hour", "Durante 1 hora")), (.Off120, k.say("For 2 Hours", "Durante 2 horas"))
+        (.Off240, k.say("For 4 Hours", "Durante 4 horas")), (.OffToday, k.say("For the Rest of the Day", "Durante el resto del día")), (.OffAlways, k.say("Until I Turn Them On", "Hasta que las active"))
+    ] { let _ = add_line(times, k, title, .Some(c)) }
+    Mac.set_submenu(off, times)
+    Mac.release(times)
 }
 
 /// The menu of the app at the top of the screen. It's never seen, but macOS looks in it for ⌘V in a text or ⌘W in a window.

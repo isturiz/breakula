@@ -37,6 +37,7 @@ pub extern service Mac {
     @c_symbol("breakula_yes") fn yes() -> std.ffi.CFn<fn(Obj, Selector) -> bool>
     @c_symbol("breakula_yes_to") fn yes_to() -> std.ffi.CFn<fn(Obj, Selector, Obj) -> bool>
     @c_symbol("breakula_chosen") fn chosen() -> std.ffi.CFn<fn(Obj, Selector, Obj) -> ()>
+    @c_symbol("breakula_menu_opens") fn menu_opens() -> std.ffi.CFn<fn(Obj, Selector, Obj) -> ()>
     @c_symbol("breakula_heard") fn heard() -> std.ffi.CFn<fn(Obj, Selector, Obj) -> ()>
     @c_symbol("breakula_reopened") fn reopened() -> std.ffi.CFn<fn(Obj, Selector, Obj, bool) -> bool>
 
@@ -284,14 +285,15 @@ pub extern service Mac {
     @objc("setAutosaveName:") fn set_item_name(item: Obj, name: Obj)
     @objc("button") fn item_button(item: Obj) -> Option<Obj>
     @objc("setAppearsDisabled:") fn set_dim(button: Obj, on: bool)
-    @objc("sendActionOn:") fn act_on(o: Obj, events: u64) -> i64
     @objc("performClick:") fn click(o: Obj, sender: Option<Obj>)
     @objc_class("NSMenu") fn menu_class() -> Obj
     @objc_class("NSMenuItem") fn line_class() -> Obj
     @objc("initWithTitle:action:keyEquivalent:") fn init_line(l: Obj, title: Obj, action: Option<Selector>, key: Obj) -> Obj
     @objc("separatorItem") fn separator(cls: Obj) -> Obj
     @objc("addItem:") fn add_line(m: Obj, l: Obj)
-    @objc("setMenu:") fn set_menu(item: Obj, m: Option<Obj>)
+    @objc("itemAtIndex:") fn line_at(m: Obj, i: i64) -> Obj
+    @objc("removeAllItems") fn empty_menu(m: Obj)
+    @objc("setMenu:") fn set_menu(item: Obj, m: Obj)
     @objc("setSubmenu:") fn set_submenu(l: Obj, m: Obj)
     @objc("setMainMenu:") fn set_main_menu(app: Obj, m: Obj)
     @objc("orderFrontStandardAboutPanelWithOptions:") fn show_about(app: Obj, how: Obj)

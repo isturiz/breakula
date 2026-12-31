@@ -13,6 +13,14 @@ test "times in words" {
     assert in_words(HOUR + MINUTE * 20, false) == "1 h 20 min"
 }
 
+test "a line of the menu knows what to say later" {
+    let all: [Status; 6] = [.Next { left: MINUTE * 28 }, .Asking, .Resting { left: MINUTE }, .Off, .OffFor { left: HOUR }, .Closed]
+    for s in all { for spanish in [false, true] { assert status_text(s.number(5_000, spanish), 5_000) == s.text(spanish) } }
+    let next = Status.Next { left: MINUTE * 28 }.number(5_000, false)
+    assert status_text(next, 5_000 + MINUTE * 20) == "Next break in 8 minutes"
+    assert status_text(next, 5_000 + HOUR) == "Next break in less than a minute"
+}
+
 test "each command has a number of its own" {
     for c in COMMANDS { assert Command.from_number(c.number()) == .Some(c) }
     assert Command.from_number(0) == .None

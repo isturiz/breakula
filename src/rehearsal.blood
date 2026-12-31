@@ -1,6 +1,6 @@
 /// Goes through breaks and settings with events like those of macOS, in windows that are never shown, and checks what comes out: `blood run breakula.rehearsal.main`. It needs a screen, and touches no settings but its own, which it deletes.
 ///
-/// With `--menu` it only opens the menu from its icon for a second.
+/// With `--menu` it only opens the menu from its icon, several times.
 namespace breakula.rehearsal
 
 @target(os: "macos")
@@ -11,7 +11,6 @@ extern service Stage {
     fn key(cls: breakula.Obj, kind: u64, move at: breakula.Point, flags: u64, time: f64, window: i64, context: Option<breakula.Obj>, text: breakula.Obj, plain: breakula.Obj, again: bool, code: u16) -> Option<breakula.Obj>
     @objc("windowNumber") fn number(w: breakula.Obj) -> i64
     @objc("title") fn title(o: breakula.Obj) -> breakula.Obj
-    @objc("itemAtIndex:") fn line(m: breakula.Obj, i: i64) -> breakula.Obj
     @objc("submenu") fn submenu(l: breakula.Obj) -> Option<breakula.Obj>
     @objc("numberOfItems") fn lines(m: breakula.Obj) -> i64
     @objc("subviews") fn subviews(v: breakula.Obj) -> breakula.Obj
@@ -19,6 +18,7 @@ extern service Stage {
     @objc("insertText:replacementRange:") fn insert(v: breakula.Obj, text: breakula.Obj, move at: Span)
     @objc("postNotificationName:object:") fn say(center: breakula.Obj, name: breakula.Obj, about: Option<breakula.Obj>)
     @objc("sendAction:to:") fn send(o: breakula.Obj, action: breakula.Selector, to: breakula.Obj) -> bool
+    @objc("menuNeedsUpdate:") fn open(o: breakula.Obj, menu: breakula.Obj)
     @objc("setDoubleValue:") fn slide(o: breakula.Obj, to: f64)
     @objc("performSelector:withObject:afterDelay:inModes:") fn later(o: breakula.Obj, what: breakula.Selector, with: Option<breakula.Obj>, seconds: f64, modes: breakula.Obj)
 }
@@ -162,10 +162,16 @@ fn breaks(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.Stdi
     wrong + expect(s.bar.is_none() && s.cards.is_empty() && s.timer.phase == .Working, "a notification opens no window")
 }
 
+/// What the menu says when it opens.
+fn read_menu(s: breakula.State) -> str needs { Rehearsing } {
+    Stage.open(s.kit.hearer.target, s.menu)
+    titles(s.menu)
+}
+
 fn titles(menu: breakula.Obj) -> str needs { Rehearsing } {
     let out = ""
     for i in 0..Stage.lines(menu) {
-        let line = Stage.line(menu, i)
+        let line = breakula.Mac.line_at(menu, i)
         out.push("|${breakula.text_of(Stage.title(line))}")
         if Stage.submenu(line) is .Some(m) { out.push(" >${titles(m)}<") }
     }
@@ -176,10 +182,10 @@ fn menus(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.Stdio
     Stage.forget(store(), breakula.ns(SUITE))
     let s = start(kit)
     s.tick()
-    let wrong = expect(titles(s.menu()).starts_with("|Next break in 28 minutes||Start Break Now|Turn Breaks Off >|For 30 Minutes|"), "the menu says when the next break is")
+    let wrong = expect(read_menu(s).starts_with("|Next break in 28 minutes||Start Break Now|Turn Breaks Off >|For 30 Minutes|"), "the menu says when the next break is")
     s.obey(.Off60)
     s.tick()
-    wrong += expect(titles(s.menu()).starts_with("|Breaks are off for 1 hour||Start Break Now|Turn Breaks On|"), "the menu says for how long they are off")
+    wrong += expect(read_menu(s).starts_with("|Breaks are off for 1 hour||Start Break Now|Turn Breaks On|"), "the menu says for how long they are off")
     let again = start(kit)
     wrong += expect(again.timer.off is .Until { .. }, "they are still off when the app opens again")
     s.obey(.TurnOn)
@@ -187,21 +193,28 @@ fn menus(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.Stdio
     wrong += expect(!(start(kit).timer.off is .Until { .. }), "and on after they were turned on")
     s.obey(.StartNow)
     s.tick()
-    wrong + expect(titles(s.menu()).contains(" left||End Break|"), "during a break the menu can end it")
+    wrong + expect(read_menu(s).contains(" left||End Break|"), "during a break the menu can end it")
 }
 
-/// Opens the menu as a click on the icon does, and closes it from inside after a second.
+/// Opens the menu as a click on the icon does, again and again, and closes it from inside each time. An icon can stop hearing clicks after the first one.
 fn open_menu(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.Stdio } {
     let s = start(kit)
     settle(mut s)
     let .Some(button) = breakula.Mac.item_button(s.item) else { return expect(false, "there is an icon") }
     let modes = breakula.Mac.array_with(breakula.Mac.array_class(), breakula.ns("NSEventTrackingRunLoopMode"))
-    let menu = s.menu()
-    Stage.later(menu, breakula.Mac.selector(c"cancelTracking"), .None, 1.0, modes)
-    let before = breakula.clock_now()
-    s.pop_up(menu, button)
-    let time = breakula.clock_now() - before
-    expect(time >= 900 && time < 5000, "the menu was open for a second ($time ms)")
+    let wrong = 0u64
+    for n in 1..5 {
+        // The lines are others each time.
+        s.obey(if n % 2 == 0 { .OffAlways } else { .TurnOn })
+        settle(mut s)
+        Stage.later(s.menu, breakula.Mac.selector(c"cancelTracking"), .None, 0.6, modes)
+        let before = breakula.clock_now()
+        breakula.Mac.click(button, .None)
+        let time = breakula.clock_now() - before
+        settle(mut s)
+        wrong += expect(time >= 500 && time < 5000, "time $n: the menu was open ($time ms)")
+    }
+    wrong
 }
 
 /// Uses a control as somebody would, after `f` changed it.
@@ -221,7 +234,7 @@ fn settings(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.St
     let wrong = expect(s.preferences.is_some(), "the settings open")
     use_control(mut s, .Every) { o => breakula.Mac.set_date(o, breakula.Mac.date_at(breakula.Mac.date_class(), 5400.0)) }
     wrong += expect(s.settings.every == breakula.MINUTE * 90, "the frequency is an hour and a half")
-    wrong += expect(titles(s.menu()).starts_with("|Next break in 1 h 30 min|"), "and the countdown begins again with it")
+    wrong += expect(read_menu(s).starts_with("|Next break in 1 h 30 min|"), "and the countdown begins again with it")
     use_control(mut s, .Every) { o => breakula.Mac.set_date(o, breakula.Mac.date_at(breakula.Mac.date_class(), 0.0)) }
     wrong += expect(s.settings.every == breakula.MINUTE, "there is at least a minute between breaks")
     use_control(mut s, .SkipsOn) { o => breakula.Mac.set_state(o, 1) }
@@ -281,7 +294,7 @@ fn hours(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.Stdio
     for d in 0..7 { s.settings.week[d].on = false }
     s.settings.has_hours = true
     s.tick()
-    wrong + expect(titles(s.menu()).starts_with("|Outside of working hours|"), "there are no breaks outside of them")
+    wrong + expect(read_menu(s).starts_with("|Outside of working hours|"), "there are no breaks outside of them")
 }
 
 /// What macOS says gets to the timer.

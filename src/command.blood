@@ -3,7 +3,6 @@ namespace breakula
 
 @derive(Copy, Eq, Show)
 pub enum Command {
-    OpenMenu
     StartNow
     Snooze
     Skip
@@ -54,8 +53,8 @@ pub enum Command {
 }
 
 /// All of them. The number of a command is its place here, and 0 is none.
-pub const COMMANDS: [Command; 46] = [
-    .OpenMenu, .StartNow, .Snooze, .Skip, .EndRest, .TurnOn, .Off30, .Off60, .Off120, .Off240, .OffToday, .OffAlways, .Preferences, .About, .Quit
+pub const COMMANDS: [Command; 45] = [
+    .StartNow, .Snooze, .Skip, .EndRest, .TurnOn, .Off30, .Off60, .Off120, .Off240, .OffToday, .OffAlways, .Preferences, .About, .Quit
     .Woke, .Locked, .Unlocked, .ScreensChanged, .TextChanged, .MayNotify, .MayNotNotify
     .Tab, .BreaksOn, .KindOfBreak, .Every, .Rest, .SmartOn, .IdleFor, .TellsIdle, .SnoozesOn, .SnoozeFor, .SnoozeLimit, .SkipsOn, .EndsOn, .AtOnce
     .HoursOn, .MainColor, .TextColor, .FirstColors, .ChooseSound, .TrySound, .Volume, .BackdropOn, .Opacity, .AtLogin
@@ -113,6 +112,15 @@ pub fn on_yes_to(_this: Obj, _s: Selector, _event: Obj) -> bool { true }
 
 @c_fn("breakula_chosen")
 pub fn on_chosen(_this: Obj, _s: Selector, control: Obj) { provide { Mac } { tell(Mac.tag(control)) } }
+
+/// The menu is about to open. Its first line says how long something lasts, so it's written now.
+@c_fn("breakula_menu_opens")
+pub fn on_menu_opens(_this: Obj, _s: Selector, menu: Obj) {
+    provide { Mac } {
+        let line = Mac.line_at(menu, 0)
+        Mac.set_title(line, ns(status_text(Mac.tag(line), clock_now())))
+    }
+}
 
 /// The app was opened again while it runs.
 @c_fn("breakula_reopened")

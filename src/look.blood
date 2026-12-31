@@ -28,6 +28,7 @@ pub fn Kit.open(spanish: bool) -> Kit needs { Mac } {
     let ear = grown(Mac.object_class(), c"BreakulaHearer") { cls =>
         let _ = Mac.add_action(cls, Mac.selector(c"breakulaChosen:"), Mac.chosen(), c"v@:@")
         let _ = Mac.add_action(cls, Mac.selector(c"breakulaHeard:"), Mac.heard(), c"v@:@")
+        let _ = Mac.add_action(cls, Mac.selector(c"menuNeedsUpdate:"), Mac.menu_opens(), c"v@:@")
         let _ = Mac.add_reopen(cls, Mac.selector(c"applicationShouldHandleReopen:hasVisibleWindows:"), Mac.reopened(), c"B@:@B")
     }
     Kit { panel, view, button, hearer: Hearer { target: Mac.make(ear), action: Mac.selector(c"breakulaChosen:") }, spanish }
