@@ -1,4 +1,4 @@
-/// Draws what Breakula shows into files, to see it without waiting for a break: `blood run breakula.probe.main -- FOLDER`. No window is shown.
+/// Writes what Breakula shows and plays into files, to see it without waiting for a break: `blood run breakula.probe.main -- FOLDER`. No window is shown.
 ///
 /// With `--spanish` the texts are in Spanish, and with `--dark` the settings are those of the dark mode.
 namespace breakula.probe
@@ -25,7 +25,7 @@ fn snap(view: breakula.Obj, path: str) needs { Probing } {
     let _ = breakula.Mac.write_data(data, breakula.ns(path), true)
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     let folder = "build/probe"
     let spanish = false
     let dark = false
@@ -36,11 +36,16 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std
         defer breakula.Mac.pool_pop(pool)
         let app = breakula.app()
         Paper.set_look(app, Paper.look(Paper.look_class(), breakula.ns(if dark { "NSAppearanceNameDarkAqua" } else { "NSAppearanceNameAqua" })))
-        for (name, picture) in [("icon", breakula.icon(1024)), ("small", breakula.icon(64)), ("menu", breakula.small_icon(36)), ("menu-large", breakula.small_icon(360))] {
+        for (name, picture) in [("icon", breakula.icon(1024)), ("small", breakula.icon(64)), ("menu", breakula.small_icon(36)), ("menu-large", breakula.small_icon(360)), ("asleep", breakula.portrait(1024, false)), ("awake", breakula.portrait(1024, true))] {
             let .Some(p) = picture else { continue }
             defer breakula.Mac.release_cf(p)
             if breakula.image_file([p], "public.png") is .Some(data) { let _ = breakula.Mac.write_data(data, breakula.ns("$folder/$name.png"), true) }
         }
+        for sound in breakula.SOUNDS { for lower in [false, true] {
+            let file = breakula.wav(sound.samples(lower))
+            let name = "${sound.key()}${if lower { "-end" } else { "" }}"
+            if sound != .Silence { let _ = breakula.Mac.write_data(breakula.Mac.data_of(breakula.Mac.data_class(), file, file.len()), breakula.ns("$folder/$name.wav"), true) }
+        } }
         let kit = breakula.Kit.open(spanish)
         let s = breakula.Settings.first(spanish)
         let screen = breakula.Rect { x: 0.0, y: 0.0, w: 1200.0, h: 720.0 }
