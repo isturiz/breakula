@@ -88,7 +88,7 @@ pub fn State.open(kit: Kit, store: Obj) -> State needs { Mac, std.Unsafe } {
 
 /// What the timer has to know now.
 priv fn moment(s: Settings) -> Moment needs { Mac } {
-    let m = Moment { now: clock_now(), awake: clock_awake(), idle: idle_time() }
+    let m = Moment { now: clock_now(), awake: clock_awake(), idle: idle_time(), typed: typed_time() }
     if s.has_hours {
         let local = local_time()
         m.open = is_open(s.week, local)
@@ -132,6 +132,7 @@ pub fn turn(mut s: State) -> bool needs { Everything, std.Unsafe } {
 /// Lets the timer look at the clock, and makes what is on the screen agree with it.
 pub fn State.tick(mut s: State) needs { Mac, std.Unsafe } {
     let m = moment(s.settings)
+    if s.timer.minds_call(m, s.settings) { m.call = is_on_call() }
     // In case macOS didn't say that the screen was unlocked.
     if s.timer.locked_for(m.now) > MINUTE && !is_locked() { s.timer.unlock() }
     for e in s.timer.step(m, s.settings) { s.react(e) }

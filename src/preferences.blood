@@ -227,6 +227,8 @@ priv fn Page.general(mut p: Page, s: Settings) needs { Mac } {
     p.check(k.say("Allow skipping breaks", "Permitir saltar las pausas"), .SkipsOn, s.skips)
     p.check(k.say("Allow ending breaks early", "Permitir terminar las pausas antes"), .EndsOn, s.ends)
     p.check(k.say("Start breaks without asking first", "Empezar las pausas sin preguntar antes"), .AtOnce, s.at_once)
+    p.check(k.say("Wait for calls to end (any use of the microphone)", "Esperar a que terminen las llamadas (cualquier uso del micrófono)"), .WaitsForCalls, s.calls)
+    p.check(k.say("Wait until I stop typing", "Esperar a que deje de escribir"), .WaitsForTyping, s.types)
     p.end(more)
 }
 
@@ -457,6 +459,8 @@ pub fn Preferences.read(p: Preferences, c: Command, mut s: Settings) needs { Mac
             .SkipsOn => { s.skips = is_on(o) }
             .EndsOn => { s.ends = is_on(o) }
             .AtOnce => { s.at_once = is_on(o) }
+            .WaitsForCalls => { s.calls = is_on(o) }
+            .WaitsForTyping => { s.types = is_on(o) }
             .HoursOn => { s.has_hours = is_on(o) }
             .MainColor => { s.main = color_in(o, s.main) }
             .TextColor => { s.text = color_in(o, s.text) }

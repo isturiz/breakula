@@ -20,6 +20,8 @@ test "settings are read as they were written" {
     s.sound = .Silence
     s.volume = 0.35
     s.has_hours = true
+    s.calls = false
+    s.types = false
     s.week[6] = Day { on: true, spans: [Span { from: 0, to: 60 }, Span { from: 1320, to: 120 }] }
     assert copy_of(s) == s
 }

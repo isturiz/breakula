@@ -55,6 +55,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } 
         let timer = breakula.Timer.start(breakula.Moment { now: 0, awake: 0 }, .No, s)
         timer.phase = .Asking { since: 0 }
         snap(breakula.Mac.content(breakula.Bar.ask(kit, screen, s, timer, 0).window), "$folder/bar.png")
+        snap(breakula.Mac.content(breakula.Bar.ask(kit, screen, s, timer, breakula.PATIENCE + breakula.COUNTDOWN).window), "$folder/bar-waits.png")
         timer.late = true
         timer.snoozes = 1
         s.skips = true

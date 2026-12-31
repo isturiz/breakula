@@ -2,8 +2,8 @@ namespace breakula
 
 priv const START: i64 = 1_000_000
 
-/// Someone at a Mac. They type all the time unless `idle` says otherwise.
-priv struct Sitting { timer: Timer, s: Settings, now: i64, asleep: i64 = 0, idle: i64 = 0, open: bool = true }
+/// Someone at a Mac. They move the mouse all the time unless `idle` says otherwise, and type when `keys` does. `looks` counts how often the app woke up.
+priv struct Sitting { timer: Timer, s: Settings, now: i64, asleep: i64 = 0, idle: i64 = 0, open: bool = true, call: bool = false, keys: bool = false, looks: u64 = 0 }
 
 priv fn sit(s: Settings) -> Sitting {
     let copy = Settings.first(false)
@@ -11,7 +11,12 @@ priv fn sit(s: Settings) -> Sitting {
     Sitting { timer: Timer.start(Moment { now: START, awake: START }, .No, s), s: move copy, now: START }
 }
 
-priv fn Sitting.moment(d: Sitting) -> Moment { Moment { now: d.now, awake: d.now - d.asleep, idle: d.idle, open: d.open } }
+priv fn Sitting.moment(d: Sitting) -> Moment {
+    let m = Moment { now: d.now, awake: d.now - d.asleep, idle: d.idle, typed: if d.keys { 0 } else { HOUR }, open: d.open }
+    // As the app does, which asks macOS only then.
+    if d.timer.minds_call(m, d.s) { m.call = d.call }
+    m
+}
 
 priv fn Sitting.look(mut d: Sitting) -> Vec<Event> { d.timer.step(d.moment(), d.s) }
 
@@ -23,6 +28,7 @@ priv fn Sitting.wait(mut d: Sitting, time: i64, typing: bool = true) -> Vec<Even
         let next = std.num.min(std.num.max(d.timer.next(d.s), d.now + 1), end)
         d.idle = if typing { 0 } else { d.idle + next - d.now }
         d.now = next
+        d.looks += 1
         for e in d.look() { out.push(e) }
     }
     out
@@ -262,4 +268,195 @@ test "between breaks the app hardly wakes" {
         times += 1
     }
     assert times <= 7
+}
+
+test "nothing comes during a call, and the bar comes after it" {
+    let d = sit(Settings.first(false))
+    let _ = d.wait(MINUTE * 20)
+    d.call = true
+    assert d.wait(MINUTE * 40).is_empty()
+    assert d.timer.phase == .Working
+    assert d.timer.status(d.moment()) == .OnCall
+    d.call = false
+    let _ = d.wait(CALM)
+    assert d.timer.phase is .Asking { .. }
+    // It says how long ago the last break was.
+    assert d.timer.late && d.timer.rested == START
+}
+
+test "a call that ends in time changes nothing" {
+    let d = sit(Settings.first(false))
+    d.call = true
+    let _ = d.wait(MINUTE * 27)
+    assert d.timer.status(d.moment()) == .Next { left: MINUTE }
+    d.call = false
+    let _ = d.wait(MINUTE)
+    assert d.timer.phase == .Asking { since: d.now } && !d.timer.late
+}
+
+test "the bar goes away when a call begins" {
+    for time in [SECOND * 5, PATIENCE + SECOND * 5] {
+        let d = sit(Settings.first(false))
+        let _ = d.wait(MINUTE * 28 + time)
+        assert d.timer.phase is .Asking { .. }
+        assert d.timer.next(d.s) <= d.now + SECOND * 15
+        d.call = true
+        assert d.wait(SECOND * 15).is_empty()
+        assert d.timer.phase == .Working
+        assert d.wait(MINUTE * 10).is_empty()
+        d.call = false
+        let _ = d.wait(CALM)
+        // It begins again, with all of its time.
+        let .Asking { since } = d.timer.phase else { assert false; return }
+        assert d.now - since < CALM
+    }
+}
+
+test "a call isn't over when the microphone is free for a moment" {
+    let d = sit(Settings.first(false))
+    d.call = true
+    let _ = d.wait(MINUTE * 30)
+    for _ in 0..20 {
+        d.call = false
+        let _ = d.wait(SECOND * 4)
+        assert d.timer.phase == .Working
+        d.call = true
+        let _ = d.wait(SECOND * 16)
+        assert d.timer.phase == .Working
+    }
+}
+
+test "a call also keeps reminders and breaks that don't ask waiting" {
+    for reminds in [true, false] {
+        let s = Settings.first(false)
+        if reminds { s.kind = .Reminder } else { s.at_once = true }
+        let d = sit(s)
+        d.call = true
+        assert d.wait(MINUTE * 40).is_empty()
+        d.call = false
+        assert d.wait(CALM) == [if reminds { Event.Reminded } else { .Began }]
+    }
+}
+
+test "listening in a call isn't a break, but leaving after it is" {
+    let d = sit(Settings.first(false))
+    let _ = d.wait(MINUTE * 10)
+    d.call = true
+    assert d.wait(MINUTE * 15, false).is_empty()
+    assert d.left() == MINUTE * 3
+    d.call = false
+    assert d.wait(MINUTE * 6, false).is_empty()
+    d.idle = 0
+    let found = d.look()
+    assert found.len() == 1 && found[0] is .Rested { .. }
+    if found[0] is .Rested { away } { assert away >= MINUTE * 6 && away <= MINUTE * 6 + SECOND * 15 }
+}
+
+test "locking the screen during a call is still a break" {
+    let d = sit(Settings.first(false))
+    d.call = true
+    let _ = d.wait(MINUTE * 30)
+    d.timer.lock(d.now)
+    let _ = d.wait(MINUTE * 6)
+    d.timer.unlock()
+    assert d.look() == [.Rested { away: MINUTE * 6 }]
+}
+
+test "a break that is asked for begins also during a call" {
+    let d = sit(Settings.first(false))
+    d.call = true
+    let _ = d.wait(MINUTE * 30)
+    let _ = d.timer.begin(d.now, d.s)
+    assert d.wait(MINUTE * 2) == [.Ended]
+    assert d.left() == MINUTE * 28
+}
+
+test "calls don't matter when the user says so" {
+    let s = Settings.first(false)
+    s.calls = false
+    let d = sit(s)
+    d.call = true
+    assert d.wait(MINUTE * 30) == [.Began]
+
+    let other = sit(Settings.first(false))
+    other.call = true
+    let _ = other.wait(MINUTE * 30)
+    other.s.calls = false
+    let _ = other.look()
+    assert other.timer.phase is .Asking { .. }
+}
+
+test "a break waits until nobody types" {
+    let d = sit(Settings.first(false))
+    d.keys = true
+    let _ = d.wait(MINUTE * 28)
+    // The bar comes on time, since it doesn't take the keys.
+    assert d.timer.phase == .Asking { since: d.now }
+    assert d.wait(PATIENCE + COUNTDOWN + SECOND * 20).is_empty()
+    assert d.timer.countdown(d.now) == .Some(0)
+    d.keys = false
+    assert d.wait(PAUSE) == [.Began]
+}
+
+test "a break doesn't wait forever for somebody who types" {
+    for asks in [true, false] {
+        let s = Settings.first(false)
+        s.at_once = !asks
+        let d = sit(s)
+        d.keys = true
+        let due = MINUTE * 28 + if asks { PATIENCE + COUNTDOWN } else { 0 }
+        assert d.wait(due + MOST_TYPING - 1).is_empty()
+        assert d.wait(1) == [.Began]
+    }
+}
+
+test "each break waits for as long as the first one" {
+    let d = sit(Settings.first(false))
+    d.keys = true
+    let _ = d.wait(MINUTE * 28 + PATIENCE + COUNTDOWN + SECOND * 50)
+    d.timer.snooze(d.now, d.s)
+    assert d.wait(MINUTE * 3 + PATIENCE + COUNTDOWN + MOST_TYPING - 1).is_empty()
+    assert d.wait(1) == [.Began]
+}
+
+test "typing doesn't matter when the user says so" {
+    let s = Settings.first(false)
+    s.types = false
+    let d = sit(s)
+    d.keys = true
+    assert d.wait(MINUTE * 30) == [.Began]
+}
+
+test "calls and typing hardly wake the app" {
+    let d = sit(Settings.first(false))
+    d.call = true
+    let _ = d.wait(MINUTE * 28)
+    d.looks = 0
+    let _ = d.wait(HOUR, false)
+    // Once in 15 seconds.
+    assert d.looks <= 241
+    let s = Settings.first(false)
+    s.at_once = true
+    let typist = sit(s)
+    typist.keys = true
+    let _ = typist.wait(MINUTE * 28)
+    typist.looks = 0
+    let _ = typist.wait(MOST_TYPING)
+    assert typist.looks <= 13
+}
+
+test "whether there is a call is asked only when it matters" {
+    let d = sit(Settings.first(false))
+    let _ = d.wait(MINUTE * 27)
+    assert !d.timer.minds_call(d.moment(), d.s)
+    let _ = d.wait(MINUTE)
+    assert d.timer.minds_call(d.moment(), d.s)
+    d.timer.lock(d.now)
+    assert !d.timer.minds_call(d.moment(), d.s)
+    d.timer.unlock()
+    let _ = d.timer.begin(d.now, d.s)
+    assert !d.timer.minds_call(d.moment(), d.s)
+    d.timer.turn_off(.Always, d.now + HOUR, d.s)
+    d.now += HOUR * 2
+    assert !d.timer.minds_call(d.moment(), d.s)
 }

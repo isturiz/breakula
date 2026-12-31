@@ -40,6 +40,9 @@ pub struct Settings {
     pub ends: bool
     /// Whether a break begins without asking.
     pub at_once: bool
+    /// Whether breaks wait for a call to end, and for the user to stop typing.
+    pub calls: bool
+    pub types: bool
     pub has_hours: bool
     /// From Monday to Sunday.
     pub week: Vec<Day>
@@ -57,7 +60,7 @@ pub fn Settings.first(spanish: bool) -> Settings {
         title: if spanish { "Hora de una pausa." } else { "Time for a break." }
         message: if spanish { "Mira a lo lejos.\nEstira las piernas.\nRespira." } else { "Look at something far away.\nStretch your legs.\nBreathe." }
         smart: true, idle_for: MINUTE * 5, tells_idle: false
-        snoozes: true, snooze_for: MINUTE * 3, snooze_limit: 0, skips: false, ends: true, at_once: false
+        snoozes: true, snooze_for: MINUTE * 3, snooze_limit: 0, skips: false, ends: true, at_once: false, calls: true, types: true
         has_hours: false, week: first_week()
         main: RED, text: WHITE, sound: .Gong, volume: 1.0, backdrop: true, opacity: 0.7
     }
@@ -110,7 +113,8 @@ pub fn Settings.pairs(s: Settings) -> Vec<(str, str)> {
         ("frequency", seconds(s.every)), ("length", seconds(s.rest)), ("title", s.title.clone()), ("message", s.message.clone())
         ("smartBreaks", flag(s.smart)), ("idleTime", seconds(s.idle_for)), ("idleNotification", flag(s.tells_idle))
         ("snooze", flag(s.snoozes)), ("snoozeLength", seconds(s.snooze_for)), ("snoozeLimit", "${s.snooze_limit}")
-        ("skip", flag(s.skips)), ("endEarly", flag(s.ends)), ("startAtOnce", flag(s.at_once)), ("workingHours", flag(s.has_hours))
+        ("skip", flag(s.skips)), ("endEarly", flag(s.ends)), ("startAtOnce", flag(s.at_once))
+        ("waitForCalls", flag(s.calls)), ("waitForTyping", flag(s.types)), ("workingHours", flag(s.has_hours))
         ("mainColor", s.main.text()), ("textColor", s.text.text()), ("sound", s.sound.key()), ("volume", hundredths(s.volume))
         ("backdrop", flag(s.backdrop)), ("backdropOpacity", hundredths(s.opacity))
     ]
@@ -140,6 +144,8 @@ pub fn Settings.take(mut s: Settings, name: str, value: str) {
         "skip" => { s.skips = value != "0" }
         "endEarly" => { s.ends = value != "0" }
         "startAtOnce" => { s.at_once = value != "0" }
+        "waitForCalls" => { s.calls = value != "0" }
+        "waitForTyping" => { s.types = value != "0" }
         "workingHours" => { s.has_hours = value != "0" }
         "mainColor" => { s.main = read_color(value) ?? s.main }
         "textColor" => { s.text = read_color(value) ?? s.text }

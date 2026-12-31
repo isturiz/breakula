@@ -21,6 +21,7 @@ pub fn late_text(t: Timer, now: i64, kit: Kit) -> Option<str> {
 
 pub fn bar_title(countdown: Option<i64>, kit: Kit) -> str {
     let .Some(left) = countdown else { return kit.say("Start your break when ready…", "Empieza la pausa cuando quieras…") }
+    if left == 0 { return kit.say("When you stop typing…", "Cuando dejes de escribir…") }
     let n = (left + SECOND - 1) / SECOND
     kit.say("Your break starts in $n s", "La pausa empieza en $n s")
 }
@@ -42,8 +43,8 @@ priv fn Bar.open(kit: Kit, screen: Rect, s: Settings, title: str, more: Option<s
     let size = Mac.natural_size(label)
     // With exactly its natural width, macOS cuts the last letter.
     let wide = size.w.ceil() + 4.0
-    // Room for the other title, so that the bar doesn't change its size.
-    if !commands.is_empty() { wide = std.num.max(wide, Mac.natural_size(counter(bar_title(.Some(COUNTDOWN), kit), ink)).w.ceil() + 4.0) }
+    // Room for the other titles, so that the bar doesn't change its size.
+    if !commands.is_empty() { for left in [COUNTDOWN, 0] { wide = std.num.max(wide, Mac.natural_size(counter(bar_title(.Some(left), kit), ink)).w.ceil() + 4.0) } }
     // A title of the user can be long.
     wide = std.num.min(wide, 560.0)
     let below: Option<(Obj, Size)> = if more is .Some(text) { .Some(words(text, Ink { size: 12.0, weight: 0.0, color: s.text, alpha: 0.85 }, 560.0)) } else { .None }

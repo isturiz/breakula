@@ -57,6 +57,9 @@ fn start(kit: breakula.Kit) -> breakula.State needs { Rehearsing, std.Unsafe } {
     let s = breakula.State.open(kit, store())
     // Nobody may be here while this runs, and nobody has to hear it.
     s.settings.smart = false
+    // Nor does it matter whether they are in a call or type.
+    s.settings.calls = false
+    s.settings.types = false
     s.settings.sound = .Silence
     s.timer.unlock()
     s
@@ -173,6 +176,17 @@ fn breaks(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.Stdi
     wrong += expect(s.cards.len() == breakula.Mac.count(breakula.Mac.screens(breakula.Mac.screen_class())), "there is a card on each screen after they change")
     let _ = s.timer.finish(breakula.clock_now(), s.settings)
     s.tick()
+    hurry(mut s)
+    s.settings.calls = true
+    s.timer.called = .Some(breakula.clock_now())
+    s.tick()
+    wrong += expect(s.bar.is_none() && read_menu(s).starts_with("|Your break waits for your call to end|"), "a call takes the bar away, and the menu says why")
+    s.settings.calls = false
+    s.tick()
+    wrong += expect(s.bar.is_some(), "and the bar comes back")
+    let _ = s.timer.begin(breakula.clock_now(), s.settings)
+    let _ = s.timer.finish(breakula.clock_now(), s.settings)
+    s.tick()
     s.settings.kind = .Reminder
     hurry(mut s)
     wrong + expect(s.bar.is_none() && s.cards.is_empty() && s.timer.phase == .Working, "a notification opens no window")
@@ -256,6 +270,11 @@ fn settings(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.St
     use_control(mut s, .SkipsOn) { o => breakula.Mac.set_state(o, 1) }
     use_control(mut s, .SnoozeLimit) { o => breakula.Mac.choose(o, 3) }
     wrong += expect(s.settings.skips && s.settings.snooze_limit == 3, "skipping and the limit are set")
+    use_control(mut s, .WaitsForCalls) { o => breakula.Mac.set_state(o, 1) }
+    use_control(mut s, .WaitsForTyping) { o => breakula.Mac.set_state(o, 1) }
+    wrong += expect(s.settings.calls && s.settings.types, "breaks wait for calls and for typing")
+    use_control(mut s, .WaitsForTyping) { o => breakula.Mac.set_state(o, 0) }
+    wrong += expect(s.settings.calls && !s.settings.types, "and each of them has its own box")
     use_control(mut s, .BreaksOn) { o => breakula.Mac.set_state(o, 0) }
     wrong += expect(s.timer.off == .Always, "the switch turns the breaks off")
     s.obey(.TurnOn)

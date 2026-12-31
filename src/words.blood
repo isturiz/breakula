@@ -31,6 +31,7 @@ pub fn Status.number(s: Status, now: i64, spanish: bool) -> i64 {
         .Off => (3, 0)
         .OffFor { left } => (4, now + left)
         .Closed => (5, 0)
+        .OnCall => (6, 0)
     }
     end * 16 + kind * 2 + if spanish { 1 } else { 0 }
 }
@@ -44,6 +45,7 @@ pub fn status_text(number: i64, now: i64) -> str {
         3 => .Off
         4 => .OffFor { left }
         5 => .Closed
+        6 => .OnCall
         _ => .Next { left }
     }
     s.text(number % 2 == 1)
@@ -53,6 +55,7 @@ pub fn status_text(number: i64, now: i64) -> str {
 pub fn Status.text(s: Status, spanish: bool) -> str {
     match s {
         .Next { left } => if spanish { "Próxima pausa en ${in_words(left, true)}" } else { "Next break in ${in_words(left, false)}" }
+        .OnCall => if spanish { "La pausa espera a que termine tu llamada" } else { "Your break waits for your call to end" }
         .Asking => if spanish { "Es hora de una pausa" } else { "It's time for a break" }
         .Resting { left } => if spanish { "En pausa, quedan ${digits(left)}" } else { "On a break, ${digits(left)} left" }
         .Off => if spanish { "Pausas desactivadas" } else { "Breaks are off" }

@@ -15,6 +15,10 @@ pub struct Selector { priv raw: u64 }
 @derive(Copy) @repr(C)
 priv struct Calendar { second: i32, minute: i32, hour: i32, day: i32, month: i32, year: i32, weekday: i32, yearday: i32, summer: i32, pad: i32, offset: i64, zone: u64 }
 
+/// `AudioObjectPropertyAddress` of C.
+@derive(Copy) @repr(C)
+priv struct AudioAddress { what: u32, scope: u32, element: u32 }
+
 @target(os: "macos")
 pub extern service Mac {
     fn pool_push() -> Pool = "objc_autoreleasePoolPush"
@@ -80,6 +84,8 @@ pub extern service Mac {
     fn calendar(mut time: i64, mut out: Calendar) -> u64 = "localtime_r"
     fn since_input(state: i32, kind: u32) -> f64 = "CGEventSourceSecondsSinceLastEventType"
     fn session() -> Option<Obj> = "CGSessionCopyCurrentDictionary"
+    fn audio_size(o: u32, about: AudioAddress, more: u32, with: u64, mut size: u32) -> i32 = "AudioObjectGetPropertyDataSize"
+    fn audio_read(o: u32, about: AudioAddress, more: u32, with: u64, mut size: u32, @ptr mut out: [u32]) -> i32 = "AudioObjectGetPropertyData"
     @objc_class("NSDate") fn date_class() -> Obj
     @objc("dateWithTimeIntervalSinceNow:") fn later(cls: Obj, seconds: f64) -> Obj
     @objc("dateWithTimeIntervalSinceReferenceDate:") fn date_at(cls: Obj, seconds: f64) -> Obj
@@ -404,6 +410,27 @@ pub fn unix_now() -> i64 needs { Mac } { Mac.unix_time(0) }
 
 /// Milliseconds since the last key or movement of the mouse.
 pub fn idle_time() -> i64 needs { Mac } { (std.num.max(Mac.since_input(0, std.u32.MAX), 0.0) * 1000.0).to_i64() }
+
+/// Milliseconds since the last key. It doesn't say which one, and needs no permission.
+pub fn typed_time() -> i64 needs { Mac } { (std.num.max(Mac.since_input(0, 10), 0.0) * 1000.0).to_i64() }
+
+/// Whether some app uses the microphone, as in a call. macOS says so of every app with sound, without a permission, and nothing is heard here. Where it doesn't say, there are no calls.
+pub fn is_on_call() -> bool needs { Mac } {
+    // 1 is the system, and the names are `prs#`, the apps with sound, `piri`, whether one of them listens, and `glob`.
+    let apps = AudioAddress { what: 0x7072_7323, scope: 0x676c_6f62, element: 0 }
+    let listens = AudioAddress { what: 0x7069_7269, ..apps }
+    let size = 0u32
+    if Mac.audio_size(1, apps, 0, 0, mut size) != 0 { return false }
+    let list = Vec.filled(size.to_u64() / 4, 0u32)
+    if Mac.audio_read(1, apps, 0, 0, mut size, mut list) != 0 { return false }
+    // An app can have gone since the first question.
+    for i in 0..std.num.min(size.to_u64() / 4, list.len()) {
+        let on = [0u32]
+        let four = 4u32
+        if Mac.audio_read(list[i], listens, 0, 0, mut four, mut on) == 0 && on[0] != 0 { return true }
+    }
+    false
+}
 
 /// The time of the week here.
 pub fn local_time() -> Local needs { Mac } {

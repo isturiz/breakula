@@ -14,7 +14,7 @@ test "times in words" {
 }
 
 test "a line of the menu knows what to say later" {
-    let all: [Status; 6] = [.Next { left: MINUTE * 28 }, .Asking, .Resting { left: MINUTE }, .Off, .OffFor { left: HOUR }, .Closed]
+    let all: [Status; 7] = [.Next { left: MINUTE * 28 }, .Asking, .Resting { left: MINUTE }, .Off, .OffFor { left: HOUR }, .Closed, .OnCall]
     for s in all { for spanish in [false, true] { assert status_text(s.number(5_000, spanish), 5_000) == s.text(spanish) } }
     let next = Status.Next { left: MINUTE * 28 }.number(5_000, false)
     assert status_text(next, 5_000 + MINUTE * 20) == "Next break in 8 minutes"
