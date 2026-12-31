@@ -63,8 +63,12 @@ priv fn mouth() -> Vec<Step> { [.To { x: 41.5, y: 63.0 }, .Curve { ax: 45.0, ay:
 
 priv fn fang(x: f64) -> Vec<Step> { [.To { x: x - 2.8, y: 64.4 }, .Line { x: x + 2.8, y: 64.9 }, .Line { x, y: 72.0 }] }
 
+/// Which eyes of the count are open.
+@derive(Copy, Eq)
+pub enum Eyes { Shut, Open, Wink }
+
 /// The count with his cape.
-priv fn Canvas.count(c: Canvas, awake: bool) needs { Mac } {
+priv fn Canvas.count(c: Canvas, eyes: Eyes) needs { Mac } {
     // The cape: black outside, and red inside, where its collar opens.
     c.fill(both_sides([.To { x: 50.0, y: 74.0 }, .Curve { ax: 36.0, ay: 74.0, bx: 24.0, by: 66.0, x: 15.0, y: 52.0 }, .Curve { ax: 12.0, ay: 68.0, bx: 9.0, by: 84.0, x: 8.0, y: 100.0 }, .Line { x: 50.0, y: 100.0 }]), HAIR)
     c.fill(both_sides([.To { x: 50.0, y: 72.0 }, .Curve { ax: 38.0, ay: 72.0, bx: 26.0, by: 68.0, x: 18.5, y: 59.0 }, .Curve { ax: 20.0, ay: 74.0, bx: 32.0, by: 88.0, x: 50.0, y: 95.0 }]), CAPE)
@@ -72,7 +76,7 @@ priv fn Canvas.count(c: Canvas, awake: bool) needs { Mac } {
     c.fill(face(), SKIN)
     c.fill(hair(), HAIR)
     for x in [38.5f64, 61.5] {
-        if awake {
+        if eyes == .Open || (eyes == .Wink && x < 50.0) {
             c.dot(Point { x, y: 50.0 }, 5.6, WHITE)
             c.dot(Point { x, y: 50.4 }, 3.0, HAIR)
             c.dot(Point { x: x + 1.1, y: 49.0 }, 0.9, WHITE)
@@ -91,15 +95,15 @@ pub fn icon(size: u64) -> Option<Obj> needs { Mac, std.Unsafe } {
     Mac.clip_path(c.context)
     c.move_to(100.0, 100.0, 8.24)
     c.dot(Point { x: 50.0, y: 45.0 }, 36.0, MOON)
-    c.count(false)
+    c.count(.Shut)
     c.picture()
 }
 
 /// The count alone, without his night. Whoever asks releases him.
-pub fn portrait(size: u64, awake: bool) -> Option<Obj> needs { Mac, std.Unsafe } {
+pub fn portrait(size: u64, eyes: Eyes) -> Option<Obj> needs { Mac, std.Unsafe } {
     let .Some(c) = Canvas.open(size, 100.0) else { return .None }
     defer c.close()
-    c.count(awake)
+    c.count(eyes)
     c.picture()
 }
 

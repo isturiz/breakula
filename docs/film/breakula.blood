@@ -1,0 +1,588 @@
+/// Breakula, a silent film. It's midnight, somebody still types, and something climbs the stairs. It hasn't come for blood.
+///
+/// Render it from a checkout of Bloodshot: `blood run breakula.film.main` writes its pictures and the gong to `build/film`. Copy that folder to `target/count`, copy this file to `src/examples/studies/`, and run `./scripts/bloodshot render breakula breakula.mp4`. The titles are in a typeface that comes with macOS.
+namespace bloodshot.breakula
+
+priv const ENGRAVED: u8 = 16u8
+priv const ENGRAVED_FILE: str = "/System/Library/Fonts/Supplemental/Academy Engraved LET Fonts.ttf"
+priv const ENGRAVED_NAME: str = "AcademyEngravedLetPlain"
+
+// The colors, which come with the break. Before it, everything is gray.
+priv const NIGHT: ui.Color = ui.Color.srgb(28u8, 18u8, 42u8, 1.0)
+priv const GROUND: ui.Color = ui.Color.srgb(45u8, 27u8, 63u8, 1.0)
+priv const MOON: ui.Color = ui.Color.srgb(245u8, 227u8, 184u8, 1.0)
+priv const RED: ui.Color = ui.Color.srgb(142u8, 32u8, 58u8, 1.0)
+priv const PAPER: ui.Color = ui.Color.srgb(250u8, 246u8, 240u8, 1.0)
+
+// The pictures
+priv const SHADOW: u32 = 1u32
+priv const REACHING: u32 = 2u32
+priv const CREEPING: u32 = 3u32
+priv const POINTING: u32 = 4u32
+priv const TYPIST: u32 = 5u32
+priv const TYPING: u32 = 6u32
+priv const BEHIND: u32 = 7u32
+priv const ASLEEP: u32 = 8u32
+priv const AWAKE: u32 = 9u32
+priv const WINK: u32 = 10u32
+priv const IRIS: u32 = 11u32
+priv const PICTURES: [str; 11] = ["shadow", "reaching", "creeping", "pointing", "typist", "typing", "behind", "asleep", "awake", "wink", "iris"]
+
+// The cuts
+priv const ROOM: u64 = 2_800_000_000u64
+priv const STAIRS: u64 = 6_300_000_000u64
+priv const CARD: u64 = 10_500_000_000u64
+priv const SCREEN: u64 = 13_300_000_000u64
+priv const PRESS: u64 = 17_300_000_000u64
+priv const REST_END: u64 = 22_300_000_000u64
+priv const TITLE: u64 = 22_800_000_000u64
+priv const CLOSE: u64 = 26_300_000_000u64
+priv const END: u64 = 27_600_000_000u64
+
+/// The start button on the screen, that everything is about.
+priv const START_X: f32 = 583.0
+priv const START_Y: f32 = 89.0
+
+@derive(Copy)
+pub struct Silent {
+    bar: bloodshot.Prop
+    hand: bloodshot.Prop
+    card: bloodshot.Prop
+    count: bloodshot.Prop
+    rise: bloodshot.Prop
+    moon: bloodshot.Prop
+    /// How wide the lines of the titles are.
+    midnight: [f32; 3]
+    blood: [f32; 2]
+    name_w: f32
+}
+
+priv fn alpha(c: ui.Color, a: f32) -> ui.Color { bloodshot.with_alpha(c, a) }
+
+/// A gray, a bit warm as old film is.
+priv fn gray(n: f32) -> ui.Color { ui.Color.srgb((n * 255.0).to_u8(), (n * 250.0).to_u8(), (n * 238.0).to_u8(), 1.0) }
+
+priv fn box(mut v: ui.View<bloodshot.PreviewMsg>, key: str, x: f32, y: f32, w: f32, h: f32, radius: f32, fill: ui.Color) {
+    let _ = bloodshot.draw_panel(mut v, key, ui.Rect.new(x, y, w, h), bloodshot.PanelSpec { radius, fill })
+}
+
+priv fn edged(mut v: ui.View<bloodshot.PreviewMsg>, key: str, x: f32, y: f32, w: f32, h: f32, radius: f32, fill: ui.Color, border: ui.Color, border_w: f32) {
+    let _ = bloodshot.draw_panel(mut v, key, ui.Rect.new(x, y, w, h), bloodshot.PanelSpec { radius, fill, border, border_w })
+}
+
+priv fn say(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, key: str, text: str, x: f32, y: f32, size: f32, face: u8, ink: ui.Color) {
+    bloodshot.draw_text(mut v, mut stage, key, text, bloodshot.TextSpec { x, y, size_pt: size, face, ink })
+}
+
+priv fn pt(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, y) }
+
+/// Old cameras took sixteen pictures a second. What moves before the break moves like that.
+priv fn cranked(t: u64) -> u64 { t / 62_500_000 * 62_500_000 }
+
+/// A number between 0 and 1 that is always the same for the same `n`.
+priv fn chance(n: u64) -> f32 { ((n * 7919 + 104_729) % 65_537 * 31_337 % 65_537).to_f32() / 65_537.0 }
+
+// Titles, as silent films have them
+
+priv fn draw_title(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, lines: [str], widths: [f32], size: f32) {
+    let ink = gray(0.9)
+    edged(mut v, "outer", 70.0, 48.0, 820.0, 444.0, 3.0, ui.Color.clear(), ink, 3.0)
+    edged(mut v, "inner", 82.0, 60.0, 796.0, 420.0, 2.0, ui.Color.clear(), alpha(ink, 0.7), 1.0)
+    // A rosette in each corner.
+    let corners: [(f32, f32); 4] = [(76.0, 54.0), (884.0, 54.0), (76.0, 486.0), (884.0, 486.0)]
+    for i in 0..4 {
+        let (x, y) = corners[i]
+        box(mut v, "petal$i", x - 17.0, y - 17.0, 34.0, 34.0, 17.0, gray(0.03))
+        edged(mut v, "ring$i", x - 14.0, y - 14.0, 28.0, 28.0, 14.0, ui.Color.clear(), ink, 2.0)
+        for j in 0..4 {
+            let turn = j.to_f32() * 1.5707964 + 0.7853982
+            box(mut v, "leaf$i$j", x + turn.cos() * 7.0 - 3.0, y + turn.sin() * 7.0 - 3.0, 6.0, 6.0, 3.0, ink)
+        }
+        box(mut v, "seed$i", x - 2.5, y - 2.5, 5.0, 5.0, 2.5, ink)
+    }
+    let step = size * 1.36
+    let top = 270.0 - step * lines.len.to_f32() * 0.5
+    for i in 0..lines.len { say(mut v, mut stage, "line$i", lines[i], 480.0 - widths[i] * 0.5, top + step * i.to_f32(), size, ENGRAVED, ink) }
+}
+
+// The room, from the side
+
+priv fn draw_room(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64) {
+    let held = cranked(t)
+    box(mut v, "wall", 0.0, 0.0, 960.0, 452.0, 0.0, gray(0.2))
+    box(mut v, "floor", 0.0, 452.0, 960.0, 88.0, 0.0, gray(0.1))
+    box(mut v, "skirting", 0.0, 440.0, 960.0, 12.0, 0.0, gray(0.14))
+    // The window, with a moon that has seen this before.
+    box(mut v, "frame", 74.0, 56.0, 230.0, 292.0, 6.0, gray(0.08))
+    box(mut v, "sky", 86.0, 68.0, 206.0, 268.0, 3.0, gray(0.33))
+    box(mut v, "moon", 182.0, 92.0, 78.0, 78.0, 39.0, gray(0.96))
+    box(mut v, "upright", 185.0, 68.0, 8.0, 268.0, 0.0, gray(0.08))
+    box(mut v, "crossbar", 86.0, 196.0, 206.0, 8.0, 0.0, gray(0.08))
+    box(mut v, "sill", 60.0, 344.0, 258.0, 12.0, 2.0, gray(0.1))
+    // A clock at midnight.
+    box(mut v, "clock", 798.0, 74.0, 84.0, 84.0, 42.0, gray(0.07))
+    box(mut v, "dial", 804.0, 80.0, 72.0, 72.0, 36.0, gray(0.85))
+    for i in 0..12 {
+        let a = i.to_f32() * 0.5235988
+        box(mut v, "hour$i", 840.0 + a.sin() * 29.0 - 1.5, 116.0 - a.cos() * 29.0 - 1.5, 3.0, 3.0, 1.5, gray(0.1))
+    }
+    box(mut v, "short", 838.0, 97.0, 4.0, 21.0, 2.0, gray(0.07))
+    box(mut v, "long", 838.7, 88.0, 2.6, 30.0, 1.3, gray(0.07))
+    let swing = (bloodshot.secs(held) * 3.1415927 * 1.6).sin()
+    box(mut v, "case", 822.0, 158.0, 36.0, 74.0, 3.0, gray(0.09))
+    box(mut v, "bob", 840.0 + swing * 9.0 - 6.0, 204.0 - swing.abs() * 2.0, 12.0, 12.0, 6.0, gray(0.8))
+
+    // The light of the screen, which is all that there is.
+    let glow = 0.17 + 0.012 * chance(held / 62_500_000)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { blur_px: 26.0 })
+    stage.fill_quad_gradient([pt(752.0, 226.0), pt(752.0, 340.0), pt(430.0, 440.0), pt(430.0, 120.0)], [gray(1.0), gray(1.0), alpha(gray(1.0), 0.0), alpha(gray(1.0), 0.0)], glow)
+    stage.layer_end(v)
+
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform.identity())
+    stage.image(TYPIST, ui.Rect.new(326.0, 74.0, 404.0, 404.0), 1.0)
+    stage.layer_end(v)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform.identity())
+    box(mut v, "desk", 596.0, 326.0, 300.0, 13.0, 3.0, gray(0.07))
+    box(mut v, "leg-a", 868.0, 338.0, 12.0, 128.0, 2.0, gray(0.07))
+    box(mut v, "keys", 640.0, 319.0, 82.0, 7.0, 3.0, gray(0.42))
+    box(mut v, "foot", 758.0, 318.0, 66.0, 8.0, 3.0, gray(0.06))
+    box(mut v, "neck", 786.0, 268.0, 12.0, 54.0, 2.0, gray(0.06))
+    box(mut v, "monitor", 758.0, 208.0, 20.0, 104.0, 4.0, gray(0.06))
+    box(mut v, "light", 754.0, 213.0, 5.0, 94.0, 2.0, gray(0.97))
+    // Three mugs. It has been a long day.
+    for i in 0..3 {
+        let x = 838.0 + i.to_f32() * 17.0
+        box(mut v, "mug$i", x, 306.0 - (i % 2).to_f32() * 2.0, 13.0, 20.0 + (i % 2).to_f32() * 2.0, 2.5, gray(0.5 - i.to_f32() * 0.09))
+    }
+    stage.layer_end(v)
+    let hit = chance(held / 62_500_000 * 3)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: if hit > 0.45 { -3.0 } else { 0.0 }, tx: if hit > 0.7 { 3.0 } else { 0.0 } })
+    stage.image(TYPING, ui.Rect.new(326.0, 74.0, 404.0, 404.0), 1.0)
+    stage.layer_end(v)
+}
+
+// The stairs, and what climbs them
+
+priv fn draw_stairs(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64) {
+    let held = cranked(t)
+    let now = bloodshot.secs(std.num.max(held, STAIRS) - STAIRS)
+    // A lamp that isn't steady.
+    let lamp = 0.62 + 0.014 * chance(held / 125_000_000)
+    box(mut v, "wall", 0.0, 0.0, 960.0, 540.0, 0.0, gray(0.24))
+    stage.bleed_begin(v)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { blur_px: 90.0, ty: -64.0 })
+    box(mut v, "pool", 120.0, 0.0, 800.0, 540.0, 270.0, gray(lamp))
+    stage.layer_end(v)
+
+    // Each step takes its time: up, and a rest.
+    let pace: f32 = 0.62
+    let n = (now / pace).floor()
+    let part = ui.clamp01((now / pace - n) / 0.55)
+    let steps = n + part * part * (3.0 - 2.0 * part)
+    let size = 400.0 + steps * 14.0
+    let x = -350.0 + steps * 106.0
+    let y = 196.0 - steps * 33.0 - (part * 3.1415927).sin() * 7.0
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { opacity: 0.86, blur_px: 5.0 })
+    stage.image(SHADOW, ui.Rect.new(x, y, size, size), 1.0)
+    let reach = size * 0.72
+    stage.image(REACHING, ui.Rect.new(x + size * 0.56, y + size * 0.51 - reach * 0.53 + (now * 5.0).sin() * 4.0, reach, reach), 1.0)
+    stage.layer_end(v)
+
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform.identity())
+    for i in 0..11 {
+        let left = -60.0 + i.to_f32() * 100.0
+        let top = 520.0 - i.to_f32() * 34.0
+        box(mut v, "step$i", left, top, 1100.0, 34.5, 0.0, gray(0.07))
+        box(mut v, "edge$i", left, top, 100.0, 2.5, 0.0, gray(0.3))
+        box(mut v, "post$i", left + 46.0, top - 96.0, 6.0, 98.0, 1.0, gray(0.05))
+    }
+    // The rail goes along the tops of the posts.
+    stage.fill_polygon([pt(-60.0, 440.0), pt(1000.0, 79.6), pt(1000.0, 90.6), pt(-60.0, 451.0)], gray(0.05), 1.0)
+    stage.layer_end(v)
+    stage.bleed_end(v)
+}
+
+// The screen, seen from behind who should have stopped long ago
+
+priv fn draw_screen(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, r: Silent, sample: bloodshot.Sample) {
+    let t = bloodshot.frame_to_ns(sample.frame, 60u32)
+    let held = cranked(t)
+    box(mut v, "wall", 0.0, 0.0, 960.0, 540.0, 0.0, gray(0.2))
+    box(mut v, "desk", 0.0, 418.0, 960.0, 122.0, 0.0, gray(0.1))
+    box(mut v, "stand", 440.0, 372.0, 80.0, 48.0, 0.0, gray(0.05))
+    box(mut v, "base", 380.0, 412.0, 200.0, 12.0, 4.0, gray(0.05))
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { blur_px: 60.0 })
+    box(mut v, "halo", 170.0, 10.0, 620.0, 390.0, 40.0, alpha(gray(0.9), 0.22))
+    stage.layer_end(v)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform.identity())
+    box(mut v, "bezel", 188.0, 22.0, 584.0, 356.0, 12.0, gray(0.04))
+    box(mut v, "screen", 200.0, 34.0, 560.0, 332.0, 4.0, gray(0.72))
+    // Lines that go up while more are typed.
+    let typed = bloodshot.secs(std.num.max(held, SCREEN) - SCREEN) * 3.6 + 9.0
+    let first = typed.floor().to_u64()
+    for i in 0..9 {
+        let n = first + i - 8
+        let y = 66.0 + i.to_f32() * 32.0
+        let x = 226.0 + (n % 4 * 26).to_f32()
+        for j in 0..3 {
+            let w = 30.0 + chance(n * 5 + j) * 96.0
+            let start = x + [0.0f32, 124.0, 258.0][j]
+            let part = if i == 8 { ui.clamp01((typed - typed.floor()) * 3.0 - j.to_f32()) } else { 1.0 }
+            if part > 0.02 { dash(mut stage, start, y, std.num.max(w * part, 10.0), 10.0, gray(if j == 1 { 0.36 } else { 0.2 })) }
+        }
+    }
+    stage.layer_end(v)
+
+    // The bar of the app, as gray as the rest.
+    stage.bleed_begin(v)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: stage.at(r.bar.id, sample) })
+    let _ = bloodshot.draw_panel(mut v, "bar", ui.Rect.new(238.0, 54.0, 484.0, 70.0), bloodshot.PanelSpec { radius: 13.0, fill: gray(0.17), shadow_alpha: 0.5 })
+    say(mut v, mut stage, "ask", "Start your break when ready…", 260.0, 78.0, 17.0, ui.FACE_SEMIBOLD, gray(0.98))
+    edged(mut v, "start", START_X - 40.0, 72.0, 80.0, 34.0, 8.0, ui.Color.clear(), gray(0.7), 1.0)
+    say(mut v, mut stage, "start-text", "Start", START_X - 18.0, 80.0, 14.0, ui.FACE_SEMIBOLD, gray(0.98))
+    edged(mut v, "snooze", START_X + 50.0, 72.0, 78.0, 34.0, 8.0, ui.Color.clear(), gray(0.7), 1.0)
+    say(mut v, mut stage, "snooze-text", "Snooze", START_X + 64.0, 80.0, 14.0, ui.FACE_SEMIBOLD, gray(0.98))
+    stage.layer_end(v)
+
+    // Who types, and doesn't look up.
+    let nod = if chance(held / 187_500_000) > 0.6 { 1.6 } else { 0.0 }
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: nod })
+    stage.image(BEHIND, ui.Rect.new(290.0, 236.0, 380.0, 380.0), 1.0)
+    stage.layer_end(v)
+
+    // The hand comes over the shoulder. The tip of its finger ends on the button.
+    let way = stage.at(r.hand.id, sample)
+    let size: f32 = 640.0
+    let points = t >= PRESS - bloodshot.ms(1050)
+    let tip: (f32, f32) = if points { (0.015, 0.455) } else { (0.045, 0.48) }
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { opacity: 0.84, blur_px: 3.5 })
+    stage.image(if points { POINTING } else { CREEPING }, ui.Rect.new(START_X + 6.0 + way * 520.0 - size * tip.0, START_Y + 6.0 + way * 60.0 + (bloodshot.secs(held) * 4.0).sin() * 2.5 * ui.clamp01(way * 8.0) - size * tip.1, size, size), 1.0)
+    stage.layer_end(v)
+    stage.bleed_end(v)
+}
+
+/// A rectangle that isn't part of the scene, as dust on the film isn't.
+priv fn speck(mut stage: bloodshot.Stage, x: f32, y: f32, w: f32, h: f32, ink: ui.Color, a: f32) { stage.fill_polygon([pt(x, y), pt(x + w, y), pt(x + w, y + h), pt(x, y + h)], ink, a) }
+
+/// A word on a screen that is too far to be read.
+priv fn dash(mut stage: bloodshot.Stage, x: f32, y: f32, w: f32, h: f32, ink: ui.Color) {
+    let r = h * 0.5
+    stage.fill_polygon([
+        {
+            let a = i.to_f32() * 0.2617994 + if i < 13 { -1.5707964 } else { -1.8325957 }
+            pt((if i < 13 { x + w - r } else { x + r }) + a.cos() * r, y + r + a.sin() * r)
+        } for i in 0..26
+    ], ink, 1.0)
+}
+
+/// Dust, scratches and an uneven light on everything before the break.
+priv fn draw_age(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64) {
+    let n = t / 62_500_000
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform.identity())
+    speck(mut stage, 0.0, 0.0, 960.0, 540.0, ui.Color.srgb(0u8, 0u8, 0u8, 1.0), 0.015 + 0.03 * chance(n / 3 * 11))
+    // A scratch stays for a while and wanders.
+    for i in 0..2 {
+        let group = n / 14 * 3 + i
+        if chance(group) > 0.45 { speck(mut stage, 60.0 + chance(group * 17) * 840.0 + chance(n * 5 + i) * 3.0, 0.0, 0.8, 540.0, gray(0.95), 0.2) }
+    }
+    for i in 0..4 {
+        let k = n * 13 + i * 101
+        if chance(k) > 0.55 {
+            let r = 0.8 + chance(k + 7) * 1.9
+            let (x, y) = (12.0 + chance(k + 3) * 930.0, 12.0 + chance(k + 5) * 510.0)
+            stage.fill_polygon([pt(x + (j.to_f32() * 0.7853982).cos() * r, y + (j.to_f32() * 0.7853982).sin() * r * (0.6 + chance(k + 9) * 0.5)) for j in 0..8], if i % 2 == 0 { gray(0.95) } else { gray(0.02) }, 0.6)
+        }
+    }
+    stage.layer_end(v)
+}
+
+// The break, and the count, in color
+
+priv fn draw_night(mut v: ui.View<bloodshot.PreviewMsg>, way: f32, behind_x: f32) {
+    let r = 95.0 + 45.0 * way
+    box(mut v, "moon", 795.0 + (behind_x - 795.0) * way - r, 155.0 + 80.0 * way - r, r * 2.0, r * 2.0, r, MOON)
+    box(mut v, "ground", 0.0, 384.0, 960.0, 156.0, 0.0, GROUND)
+    let stars: [(f32, f32, f32); 12] = [
+        (90.0, 70.0, 1.6), (180.0, 130.0, 1.1), (270.0, 62.0, 1.4), (410.0, 84.0, 1.0), (560.0, 60.0, 1.5), (640.0, 150.0, 1.1)
+        (930.0, 70.0, 1.3), (60.0, 240.0, 1.2), (650.0, 340.0, 1.0), (915.0, 300.0, 1.5), (36.0, 330.0, 1.1), (846.0, 350.0, 1.0)
+    ]
+    for i in 0..stars.len() {
+        let (x, y, r) = stars[i]
+        box(mut v, "star$i", x - r, y - r, r * 2.0, r * 2.0, r, alpha(PAPER, 0.75))
+    }
+}
+
+/// The card of the app. Its two minutes go by in a few seconds.
+priv fn draw_card(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, t: u64, frame: u64) {
+    let _ = bloodshot.draw_panel(mut v, "card", ui.Rect.new(220.0, 200.0, 520.0, 240.0), bloodshot.PanelSpec { radius: 14.0, fill: RED, shadow_alpha: 0.4 })
+    say(mut v, mut stage, "title", "Time for a break.", 246.0, 224.0, 27.0, ui.FACE_SEMIBOLD, PAPER)
+    edged(mut v, "end", 621.0, 226.0, 93.0, 34.0, 8.0, ui.Color.clear(), alpha(PAPER, 0.36), 1.0)
+    say(mut v, mut stage, "end-text", "End Break", 634.0, 235.0, 13.0, ui.FACE_SEMIBOLD, PAPER)
+    let lines: [str; 3] = ["Look at something far away.", "Stretch your legs.", "Breathe."]
+    for i in 0..lines.len() { say(mut v, mut stage, "line$i", lines[i], 246.0, 282.0 + i.to_f32() * 26.0, 17.0, ui.FACE_MEDIUM, alpha(PAPER, 0.92)) }
+    let start = PRESS + bloodshot.ms(700)
+    let length = REST_END - start - bloodshot.ms(150)
+    let done = bloodshot.ramp(t, start, length)
+    // The digits are those of the whole frame, so that the shutter never sees two of them.
+    let left = (120.0 * (1.0 - bloodshot.ramp(bloodshot.frame_to_ns(frame, 60u32), start, length))).ceil().to_u64()
+    say(mut v, mut stage, "time", "${left / 60}:${left % 60 / 10}${left % 10}", 684.0, 376.0, 14.0, ui.FACE_TABULAR_MONO, PAPER)
+    box(mut v, "track", 246.0, 404.0, 468.0, 8.0, 4.0, alpha(PAPER, 0.25))
+    box(mut v, "fill", 246.0, 404.0, std.num.max(468.0 * done, 8.0), 8.0, 4.0, PAPER)
+}
+
+/// Red comes out of the button, and there is color in the world.
+priv fn draw_break(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, r: Silent, sample: bloodshot.Sample) {
+    let t = sample.t_ns
+    let gone = bloodshot.smoother(bloodshot.ramp(t, REST_END, bloodshot.ms(450)))
+    let breath = (bloodshot.secs(t) * 2.4).sin() * 1.6
+    let shown = bloodshot.smoother(bloodshot.ramp(t, PRESS + bloodshot.ms(330), bloodshot.ms(300))) * (1.0 - gone)
+    if gone < 0.999 {
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { opacity: 1.0 - gone })
+        box(mut v, "backdrop", 0.0, 0.0, 960.0, 540.0, 0.0, alpha(RED, 1.0 - 0.26 * bloodshot.smoother(bloodshot.ramp(t, PRESS + bloodshot.ms(420), bloodshot.ms(400)))))
+        stage.layer_end(v)
+        if t >= PRESS + bloodshot.ms(1000) {
+            // One eye opens, to see whether anybody is typing.
+            let looks = t > PRESS + bloodshot.ms(3300) && t < PRESS + bloodshot.ms(4100)
+            stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: stage.at(r.count.id, sample) + breath, opacity: shown })
+            stage.image(if looks { WINK } else { ASLEEP }, ui.Rect.new(400.0, 72.0, 160.0, 160.0), 1.0)
+            stage.layer_end(v)
+        }
+        let size = 0.9 + 0.1 * stage.at(r.card.id, sample)
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { sx: size, sy: size, anchor_x: 480.0, anchor_y: 320.0, opacity: shown })
+        draw_card(mut v, mut stage, t, sample.frame)
+        stage.layer_end(v)
+    }
+}
+
+priv fn draw_name(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, r: Silent, sample: bloodshot.Sample, left: f32) {
+    let t = sample.t_ns
+    let breath = (bloodshot.secs(t) * 2.4).sin() * 1.6
+    let blinks = t > TITLE + bloodshot.ms(1500) && t < TITLE + bloodshot.ms(1640)
+    let winks = t > CLOSE + bloodshot.ms(520) && t < CLOSE + bloodshot.ms(900)
+    stage.bleed_begin(v)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: stage.at(r.rise.id, sample) + breath })
+    stage.image(if winks { WINK } else if t < TITLE + bloodshot.ms(650) || blinks { ASLEEP } else { AWAKE }, ui.Rect.new(left, 132.0, 260.0, 260.0), 1.0)
+    stage.layer_end(v)
+    // He comes up from behind the ground.
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform.identity())
+    speck(mut stage, 0.0, 384.0, 960.0, 156.0, GROUND, 1.0)
+    stage.layer_end(v)
+    stage.bleed_end(v)
+    let start = TITLE + bloodshot.ms(380)
+    let show = bloodshot.smoother(bloodshot.ramp(t, start, bloodshot.ms(300)))
+    if show > 0.001 {
+        let off = 1.0 - bloodshot.ramp(t, start, bloodshot.ms(500))
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: 14.0 * off * off, opacity: show })
+        say(mut v, mut stage, "name", "Breakula", left + 284.0, 182.0, 78.0, ui.FACE_BOLD, PAPER)
+        say(mut v, mut stage, "what", "Take a break. He insists.", left + 289.0, 282.0, 24.0, ui.FACE_SEMIBOLD, PAPER)
+        say(mut v, mut stage, "how", "For your Mac, written in Blood.", left + 289.0, 318.0, 17.0, ui.FACE_MEDIUM, alpha(PAPER, 0.8))
+        stage.layer_end(v)
+    }
+    // As films ended then: a round hole closes on his face.
+    let closing = bloodshot.ramp(t, CLOSE, bloodshot.ms(1150))
+    if closing > 0.0 {
+        let u = 1.0 - closing
+        // It stops for a moment, and then it's gone.
+        let hole = if closing < 0.42 { 78.0 + 1000.0 * (1.0 - closing / 0.42) * (1.0 - closing / 0.42) } else if closing < 0.84 { 78.0 } else { 78.0 * u / 0.16 }
+        let size = hole / 0.4
+        let (x, y) = (left + 130.0, 258.0f32)
+        let black = ui.Color.srgb(0u8, 0u8, 0u8, 1.0)
+        stage.bleed_begin(v)
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform.identity())
+        let half = size * 0.5 - 1.0
+        if x - half > 0.0 { speck(mut stage, 0.0, 0.0, x - half, 540.0, black, 1.0) }
+        if x + half < 960.0 { speck(mut stage, x + half, 0.0, 960.0 - x - half, 540.0, black, 1.0) }
+        if y - half > 0.0 { speck(mut stage, 0.0, 0.0, 960.0, y - half, black, 1.0) }
+        if y + half < 540.0 { speck(mut stage, 0.0, y + half, 960.0, 540.0 - y - half, black, 1.0) }
+        if size > 1.0 { stage.image(IRIS, ui.Rect.new(x - size * 0.5, y - size * 0.5, size, size), 1.0) }
+        stage.layer_end(v)
+        stage.bleed_end(v)
+    }
+}
+
+impl bloodshot.Painter for Silent {
+    fn draw(r: Silent, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        // Before the break the shutter sees one picture, or there would be two of what moves in steps.
+        let whole = bloodshot.frame_to_ns(sample.frame, 60u32)
+        let old = whole < PRESS
+        let t = if old { whole } else { sample.t_ns }
+        let title = t < ROOM || (t >= CARD && t < SCREEN)
+        let root = v.style(ui.Style { bg: .Some(if title { gray(0.03) } else if old { gray(0.2) } else { NIGHT }) })
+        v.stack("root", ui.Box { style: root, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            let age = 1.0 - bloodshot.ramp(t, PRESS, bloodshot.ms(420))
+            stage.set_cinema_grade(if age > 0.0 { bloodshot.gpu.CinemaGrade { grain: 0.036 * age, vignette: 0.42 * age, ..bloodshot.gpu.CinemaGrade.none() } } else { bloodshot.gpu.CinemaGrade.none() })
+            if t < ROOM {
+                draw_title(mut v, mut stage, ["It was midnight,", "and somebody", "was still typing."], r.midnight, 64.0)
+            } else if t < STAIRS {
+                draw_room(mut v, mut stage, t)
+            } else if t < CARD {
+                draw_stairs(mut v, mut stage, t)
+            } else if t < SCREEN {
+                draw_title(mut v, mut stage, ["It had not come", "for blood."], r.blood, 72.0)
+            } else {
+                let left = 480.0 - (260.0 + 24.0 + r.name_w) * 0.5
+                let red = bloodshot.ramp(t, PRESS, bloodshot.ms(420))
+                if red < 1.0 { draw_screen(mut v, mut stage, r, sample) } else { draw_night(mut v, stage.at(r.moon.id, sample), left + 130.0) }
+                if t >= PRESS {
+                    let size = 1240.0 * red * red
+                    if red < 1.0 {
+                        stage.bleed_begin(v)
+                        stage.layer_begin(v, bloodshot.gpu.LayerTransform.identity())
+                        stage.fill_polygon([pt(START_X + (i.to_f32() * 0.0654498).cos() * size, START_Y + (i.to_f32() * 0.0654498).sin() * size) for i in 0..96], RED, 1.0)
+                        stage.layer_end(v)
+                        stage.bleed_end(v)
+                    } else { draw_break(mut v, mut stage, r, sample) }
+                }
+                if t >= TITLE { draw_name(mut v, mut stage, r, sample, left) }
+            }
+            if old { draw_age(mut v, mut stage, t) }
+        }
+    }
+}
+
+// The sound
+
+/// A pipe organ: each key has pipes an octave below, on it, and above it.
+priv fn pipe(mut buf: audio.Buffer, key: f32, start: f32, length: f32, gain: f32) {
+    let rate: f32 = 48000.0
+    let hertz = 440.0 * std.f32.exp2((key - 69.0) / 12.0)
+    let ranks: [(f32, f32); 7] = [(0.5, 0.5), (1.0, 1.0), (2.0, 0.62), (3.0, 0.34), (4.0, 0.36), (6.0, 0.13), (8.0, 0.16)]
+    let from = (start * rate).to_u64()
+    let count = ((length + 0.22) * rate).to_u64()
+    for i in 0..count {
+        let frame = from + i
+        if frame >= buf.frames() { return }
+        let at = i.to_f32() / rate
+        let level = std.num.min(at / 0.035, 1.0) * if at > length { std.num.max(1.0 - (at - length) / 0.22, 0.0) } else { 1.0 }
+        let sum: f32 = 0.0
+        for j in 0..ranks.len() {
+            let (up, loud) = ranks[j]
+            // Two pipes are never in the same tune.
+            let turns = at * hertz * up
+            sum += loud * ((turns - turns.floor()) * 6.2831855).sin()
+            let other = at * hertz * up * 1.0017 + 0.25
+            sum += loud * 0.6 * ((other - other.floor()) * 6.2831855).sin()
+        }
+        let x = sum * gain * level
+        buf.samples[frame * 2] = buf.samples[frame * 2] + x
+        buf.samples[frame * 2 + 1] = buf.samples[frame * 2 + 1] + x
+    }
+}
+
+/// The start of Bach's Toccata in D minor, an octave apart, `down` keys lower.
+priv fn toccata(mut buf: audio.Buffer, start: f32, down: f32, holds: f32, run: [(f32, f32, f32)], gain: f32) {
+    for (key, at, length) in [(81.0f32, 0.0f32, 0.08f32), (79.0, 0.09, 0.08), (81.0, 0.18, holds)] { for octave in [0.0f32, 12.0] { pipe(mut buf, key - down - octave, start + at, length, gain) } }
+    for i in 0..run.len {
+        let (key, at, length) = run[i]
+        for octave in [0.0f32, 12.0] { pipe(mut buf, key - down - octave, start + at, length, gain) }
+    }
+}
+
+priv fn soundtrack() -> audio.Buffer needs { std.sys.Fs } fails { bloodshot.Error } {
+    let organ = audio.Buffer.silent(48000u32, END * 48 / 1_000_000)
+    // The stairs: the call that everybody knows, with its run down to D.
+    let stairs = bloodshot.secs(STAIRS)
+    toccata(mut organ, stairs, 0.0, 0.95, [(79.0, 1.42, 0.085), (77.0, 1.51, 0.085), (76.0, 1.60, 0.085), (74.0, 1.69, 0.085), (73.0, 1.78, 0.32), (74.0, 2.14, 1.0)], 0.036)
+    // A pedal, and a chord that isn't sure of itself, note by note.
+    pipe(mut organ, 38.0, stairs + 3.1, 1.0, 0.07)
+    // The title: the same, lower, and with a question.
+    toccata(mut organ, bloodshot.secs(CARD) + 0.05, 12.0, 0.8, [(76.0, 1.25, 0.16), (77.0, 1.43, 0.16), (73.0, 1.61, 0.16), (74.0, 1.79, 0.75)], 0.04)
+    // The hand: it grows, one note after another, and stops at once when it touches the button.
+    let screen = bloodshot.secs(SCREEN)
+    let press = bloodshot.secs(PRESS)
+    for (key, at, gain) in [(26.0f32, 1.0f32, 0.07f32), (38.0, 1.0, 0.05), (49.0, 1.45, 0.034), (52.0, 1.8, 0.034), (55.0, 2.15, 0.034), (58.0, 2.5, 0.034), (61.0, 2.85, 0.036), (64.0, 3.15, 0.036), (67.0, 3.4, 0.036)] {
+        pipe(mut organ, key, screen + at, press - screen - at - 0.2, gain)
+    }
+    // D major, softly: all is well.
+    for (key, at) in [(38.0f32, 1.5f32), (50.0, 1.5), (57.0, 1.65), (62.0, 1.8), (66.0, 1.95), (74.0, 2.1)] { pipe(mut organ, key, press + at, 2.4, 0.012) }
+
+    // A church around the organ.
+    let hall = audio.HouseholderFdnReverb.new(2.6, 24.0, 0.35)
+    hall.set_input_hpf_hz(90.0)
+    for i in 0..organ.frames() {
+        let (dry_l, dry_r) = (organ.samples[i * 2], organ.samples[i * 2 + 1])
+        let (wet_l, wet_r) = hall.step(dry_l, dry_r, i % 256 == 0)
+        organ.samples[i * 2] = dry_l * 0.72 + wet_l * 0.5
+        organ.samples[i * 2 + 1] = dry_r * 0.72 + wet_r * 0.5
+    }
+
+    let track = audio.sfx.Track.new(END, 48000u32)
+    track.mix_buffer(organ, 0, 0.0)
+    // Keys, in the room and at the screen, until the hand has come.
+    let gaps: [u64; 9] = [130, 95, 160, 110, 240, 105, 120, 185, 90]
+    for (from, to, gain) in [(ROOM + bloodshot.ms(60), STAIRS, 0.3f64), (SCREEN + bloodshot.ms(60), PRESS - bloodshot.ms(60), 0.22)] {
+        let at = from
+        let i = 0u64
+        while at < to {
+            track.key_tick(at, if i % 2 == 0 { -0.2 } else { 0.18 }, gain)
+            at += bloodshot.ms(gaps[i % gaps.len()])
+            i += 1
+        }
+    }
+    track.add_harmonic_tick(bloodshot.secs(SCREEN + bloodshot.ms(560)).to_f64(), 740.0, 0.0, -19.0)
+    track.mouse_click(PRESS, 0.05, 0.8)
+    track.mix_buffer(bloodshot.read_wav("target/count/gong.wav")?, PRESS + bloodshot.ms(20), -4.0)
+    track.mix_buffer(bloodshot.read_wav("target/count/gong-end.wav")?, REST_END, -7.0)
+    // His last wink.
+    track.add_harmonic_tick(bloodshot.secs(CLOSE + bloodshot.ms(530)).to_f64(), 1318.5, 0.0, -14.0)
+    track.master_clean(-17.0, -2.0)
+}
+
+priv fn width(text: str, size: f32) -> f32 needs { bloodshot.TextHost } { bloodshot.exact_advance(text, size, ENGRAVED) }
+
+priv fn build_scene(path: str) -> bloodshot.Scene<Silent> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
+    let _ = bloodshot.register_font_file(ENGRAVED_FILE, ENGRAVED)
+    let seq = bloodshot.Seq.new()
+    let bar = seq.prop("bar", -170.0)
+    bar.spring_at(mut seq, SCREEN + bloodshot.ms(500), 0.0, bloodshot.spring_snappy())
+    // It comes, waits, draws back a little and presses.
+    let hand = seq.prop("hand", 1.0)
+    hand.ease_at(mut seq, 0.2, bloodshot.EaseSpan { at_ns: SCREEN + bloodshot.ms(1100), duration_ns: bloodshot.ms(1750), ease: bloodshot.Ease.CubicOut })
+    hand.ease_at(mut seq, 0.1, bloodshot.EaseSpan { at_ns: PRESS - bloodshot.ms(1000), duration_ns: bloodshot.ms(400), ease: bloodshot.Ease.CubicOut })
+    hand.ease_at(mut seq, 0.15, bloodshot.EaseSpan { at_ns: PRESS - bloodshot.ms(430), duration_ns: bloodshot.ms(230), ease: bloodshot.Ease.CubicOut })
+    hand.ease_at(mut seq, 0.0, bloodshot.EaseSpan { at_ns: PRESS - bloodshot.ms(150), duration_ns: bloodshot.ms(150), ease: bloodshot.Ease.Linear })
+    let card = seq.prop("card", 0.0)
+    card.spring_at(mut seq, PRESS + bloodshot.ms(330), 1.0, bloodshot.spring_snappy())
+    let count = seq.prop("count", 150.0)
+    count.spring_at(mut seq, PRESS + bloodshot.ms(1100), 0.0, bloodshot.spring_calm())
+    let rise = seq.prop("rise", 260.0)
+    rise.spring_at(mut seq, TITLE, 0.0, bloodshot.spring_calm())
+    let moon = seq.prop("moon", 0.0)
+    moon.ease_at(mut seq, 1.0, bloodshot.EaseSpan { at_ns: REST_END + bloodshot.ms(150), duration_ns: bloodshot.ms(1100), ease: bloodshot.Ease.whip() })
+    for (name, at) in [("Midnight", 0u64), ("Room", ROOM), ("Stairs", STAIRS), ("Blood", CARD), ("Screen", SCREEN), ("Break", PRESS), ("Title", TITLE), ("Iris", CLOSE)] {
+        seq.seek(at)
+        let _ = seq.beat(name)
+    }
+    seq.seek(END)
+    bloodshot.write_wav_i16(path, soundtrack()?)?
+    bloodshot.Scene<Silent> {
+        title: "Breakula", duration_ns: END, tl: seq.compile_timeline()?
+        spec: bloodshot.CanvasSpec { shutter_samples: bloodshot.SubSamples(8u8), ..bloodshot.CanvasSpec.hd1080p60() }
+        rig: Silent {
+            bar, hand, card, count, rise, moon
+            midnight: [width("It was midnight,", 64.0), width("and somebody", 64.0), width("was still typing.", 64.0)]
+            blood: [width("It had not come", 72.0), width("for blood.", 72.0)]
+            name_w: bloodshot.exact_advance("Breakula", 78.0, ui.FACE_BOLD)
+        }
+        fonts: [bloodshot.FontSpec { slot: ENGRAVED, spec: ENGRAVED_FILE }]
+        images: [bloodshot.ImageSpec { slot: i.to_u32() + 1u32, path: "target/count/${PICTURES[i]}.png" } for i in 0..PICTURES.len()]
+        // The last one is behind the red.
+        cuts: [ROOM, STAIRS, CARD, SCREEN, PRESS + bloodshot.ms(420)]
+        auto_glide: true, audio: [bloodshot.AudioClip { fade_out_ns: bloodshot.ms(700), ..bloodshot.AudioClip.single(path) }]
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let params = try { bloodshot.FilmParams.parse(std.os.args())? } catch { u => return cli.report(u) }
+        try {
+            params.apply_cli_overrides()?
+            match params.finish()? {
+                .Some(opts) => bloodshot.run_scene_cli(build_scene("target/count/track.wav")?, opts)
+                .None => 0u8
+            }
+        } catch {
+            e => { std.sys.Stdio.eprintln("Breakula: ${e.detail}"); 1u8 }
+        }
+    }
+}
