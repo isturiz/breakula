@@ -416,6 +416,8 @@ pub fn Preferences.is_shown(p: Preferences) -> bool needs { Mac } { Mac.is_shown
 pub fn Preferences.show(p: Preferences) needs { Mac } {
     Mac.activate(app(), true)
     Mac.show(p.window, .None)
+    // Without a field that has the keys, one that is pressed by chance changes nothing.
+    let _ = Mac.focus(p.window, .None)
 }
 
 /// Shows a switch as it is, when something else changed it.

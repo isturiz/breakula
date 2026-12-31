@@ -427,14 +427,13 @@ pub fn Settings.save(s: Settings, store: Obj) needs { Mac } { for (name, value) 
 
 pub fn opens_at_login() -> bool needs { Mac } { Mac.login_status(Mac.login_item(Mac.login_class())) == 1 }
 
-/// Changes whether macOS opens Breakula at login, and says whether it could.
-pub fn open_at_login(on: bool) -> bool needs { Mac } {
+/// Asks macOS to open Breakula at login, or not to.
+pub fn open_at_login(on: bool) needs { Mac } {
     let item = Mac.login_item(Mac.login_class())
-    if !on { return Mac.stay_closed(item, 0) }
+    if !on { let _ = Mac.stay_closed(item, 0); return }
     let _ = Mac.open_at_login(item, 0)
-    // 2 waits for the user to allow it there.
+    // 2 waits for the user to allow it in the settings of macOS.
     if Mac.login_status(item) == 2 { Mac.show_login_settings(Mac.login_class()) }
-    Mac.login_status(item) == 1
 }
 
 /// Whether this runs as an app where apps belong. A build that is being tried doesn't change what opens at login.

@@ -63,6 +63,7 @@ pub fn State.open(kit: Kit, store: Obj) -> State needs { Mac, std.Unsafe } {
     Mac.set_item_name(item, ns("Breakula"))
     if Mac.item_button(item) is .Some(button) {
         Mac.set_tip(button, ns("Breakula"))
+        Mac.set_spoken(button, ns("Breakula"))
         if menu_icon() is .Some(icon) { Mac.set_image(button, icon) }
         Mac.set_target(button, kit.hearer.target)
         Mac.set_action(button, kit.hearer.action)
@@ -90,7 +91,7 @@ priv fn State.first_time(mut s: State) needs { Everything, std.Unsafe } {
     if Mac.setting(s.store, ns("launched")).is_some() { return }
     if is_installed() {
         Mac.put(s.store, ns("1"), ns("launched"))
-        let _ = open_at_login(true)
+        open_at_login(true)
     }
     s.open_preferences()
 }
@@ -248,8 +249,9 @@ pub fn State.obey(mut s: State, c: Command) needs { Everything, std.Unsafe } {
             s.preferences = .Some(move p)
         }
         .AtLogin => if s.preferences is .Some(p) {
-            let on = p.read_login()
-            if on != opens_at_login() { p.set(.AtLogin, open_at_login(on) == on && on) }
+            open_at_login(p.read_login())
+            // What macOS says, which may not be what was asked.
+            p.set(.AtLogin, opens_at_login())
         }
         .TrySound => s.play(false)
         .FirstColors => {
