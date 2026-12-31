@@ -60,15 +60,17 @@ one, two or four hours, the rest of the day, or until you turn them on.
 | | |
 |---|---|
 | **General** | how often breaks come, how long they last and what they say; a window or only a notification |
+| | the language of that text, and a button that writes another one when you run out of ideas |
 | | how long you have to be away for it to count as a break, and whether to be told |
 | | how long a snooze is, and how many a break can have |
 | | whether breaks can be skipped or ended early, and whether they ask before they start |
 | | whether they wait for a call to end, and for you to stop typing |
 | **Working Hours** | the hours of each day with breaks, up to four spans; they can go on after midnight |
 | **Customization** | the colors, the sound and its volume, and how much of the screen can be seen behind a break |
-| **System** | whether it opens at login, which it does from the first time that you open it |
+| **System** | whether it opens at login, which it does from the first time that you open it; the language of the app |
 
-The texts are in English, or in Spanish when macOS is.
+Breakula speaks English and Spanish. It follows macOS unless you choose one, and what a break says can be in the
+other one.
 
 Breakula never uses the network, and needs no permission except the one for notifications, if you want them.
 macOS tells it whether an app uses the microphone, which is what counts as a call, and how long ago you pressed

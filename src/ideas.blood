@@ -1,0 +1,112 @@
+/// What a break can say, for those who don't want to write it.
+namespace breakula
+
+/// The title and the message in each language. A joke is told again in the other one, not translated word by word.
+@derive(Eq, Show)
+pub struct Idea { pub english: (str, str), pub spanish: (str, str) }
+
+/// The first one is what breaks say until the user changes it.
+pub const IDEAS: [Idea; 34] = [
+    Idea { english: ("Time for a break.", "Look at something far away.\nStretch your legs.\nBreathe."), spanish: ("Hora de una pausa.", "Mira a lo lejos.\nEstira las piernas.\nRespira.") }
+    // Calm ones
+    Idea { english: ("Look up.", "Find the farthest thing you can see.\nStay there for a while."), spanish: ("Levanta la vista.", "Busca lo más lejano que alcances a ver.\nQuédate ahí un rato.") }
+    Idea { english: ("A glass of water?", "The kitchen is closer than it seems.\nAnd you get to walk."), spanish: ("¿Un vaso de agua?", "La cocina está más cerca de lo que parece.\nY de paso caminas.") }
+    Idea { english: ("Drop your shoulders.", "They were up there, weren't they?\nYour jaw too."), spanish: ("Suelta los hombros.", "Los tenías arriba, ¿verdad?\nLa mandíbula también.") }
+    Idea { english: ("This can wait.", "It will be right where you left it.\nYou did save, didn't you?"), spanish: ("Esto puede esperar.", "Va a seguir justo donde lo dejaste.\nPorque guardaste, ¿no?") }
+    Idea { english: ("Open a window.", "One of the real ones.\nThe air in there is from this morning."), spanish: ("Abre una ventana.", "De las de verdad.\nEse aire lleva ahí desde la mañana.") }
+    Idea { english: ("Stand up.", "That's all.\nThe rest will come to you on the way."), spanish: ("Levántate.", "Nada más.\nEl resto se te ocurre por el camino.") }
+    Idea { english: ("Breathe in. And out.", "Once more.\nYou're good at this."), spanish: ("Inhala. Exhala.", "Otra vez.\nSe te da bien.") }
+    // Those of the count
+    Idea { english: ("The count insists.", "Step away from the screen.\nHe has all eternity. You don't."), spanish: ("El conde insiste.", "Aléjate de la pantalla.\nÉl tiene toda la eternidad. Tú no.") }
+    Idea { english: ("Good evening.", "I have come for your… attention.\nLend it to the window for a while."), spanish: ("Buenas noches.", "He venido por tu… atención.\nPréstasela un rato a la ventana.") }
+    Idea { english: ("Back to the coffin.", "Or to the sofa, which is softer.\nLie down for a moment."), spanish: ("Al ataúd.", "O al sofá, que es más blando.\nRecuéstate un momento.") }
+    Idea { english: ("You look pale.", "And I know about these things.\nGet some sun, you who can."), spanish: ("Te falta color.", "Y mira que yo sé de esto.\nVe a que te dé el sol, tú que puedes.") }
+    Idea { english: ("Seen a mirror lately?", "Me neither.\nGo and check that you still show up."), spanish: ("¿Te has visto al espejo?", "Yo tampoco.\nVe a comprobar que sigues saliendo.") }
+    Idea { english: ("Up, mortal!", "Blood has to flow.\nI take a personal interest in it."), spanish: ("¡Arriba, mortal!", "La sangre tiene que circular.\nTengo un interés personal en eso.") }
+    Idea { english: ("Hold the garlic.", "But do eat something.\nA blood orange, for example."), spanish: ("Sin ajo, por favor.", "Pero come algo.\nUna naranja sanguina, por ejemplo.") }
+    Idea { english: ("Turn into a bat.", "If it doesn't work, spread your arms anyway.\nIt's almost the same."), spanish: ("Vuélvete murciélago.", "Si no te sale, abre los brazos igual.\nEs casi lo mismo.") }
+    Idea { english: ("I never drink… coffee.", "Not the fifth one, at least.\nHave some water."), spanish: ("Yo nunca bebo… café.", "Al menos no el quinto.\nToma un poco de agua.") }
+    Idea { english: ("Five centuries old.", "And my back is fine.\nI get up every now and then."), spanish: ("Cinco siglos.", "Y la espalda, perfecta.\nMe levanto de vez en cuando.") }
+    Idea { english: ("Transylvania called.", "They say you've been in that chair for too long.\nThey sounded worried."), spanish: ("Llamaron de Transilvania.", "Dicen que llevas demasiado en esa silla.\nSonaban preocupados.") }
+    Idea { english: ("The castle has stairs.", "I don't fly up all of them.\nFind some of your own."), spanish: ("El castillo tiene escaleras.", "No siempre las subo volando.\nBusca unas para ti.") }
+    // Those of the internet
+    Idea { english: ("Touch grass.", "A houseplant counts.\nThe wallpaper with the hill doesn't."), spanish: ("Ve a tocar pasto.", "Una planta en maceta cuenta.\nEl fondo de pantalla de la colina, no.") }
+    Idea { english: ("Off and on again.", "It works with everything else.\nClose your eyes and count to twenty."), spanish: ("Apagar y encender.", "Con todo lo demás funciona.\nCierra los ojos y cuenta hasta veinte.") }
+    Idea { english: ("Works on my machine.", "Your back isn't a machine.\nStretch it."), spanish: ("En mi máquina funciona.", "Tu espalda no es una máquina.\nEstírala.") }
+    Idea { english: ("human.exe has stopped", "Give it water and wait.\nDon't force it to quit."), spanish: ("humano.exe no responde", "Dale agua y espera.\nNo lo fuerces a cerrarse.") }
+    Idea { english: ("Achievement unlocked!", "You sat still for ages.\nNext one: to the door and back."), spanish: ("¡Logro desbloqueado!", "Una eternidad sin moverte.\nEl siguiente: ir a la puerta y volver.") }
+    Idea { english: ("Infinite loop.", "while (true) work();\nYou forgot the break."), spanish: ("Bucle infinito.", "while (true) trabajar();\nTe faltó el break.") }
+    Idea { english: ("Are you still there?", "The series would have asked by now.\nLook at something without pixels."), spanish: ("¿Sigues ahí?", "Una serie ya te lo habría preguntado.\nMira algo que no tenga píxeles.") }
+    Idea { english: ("Too many tabs.", "In your head, I mean.\nClose a few. If they matter, they'll be back."), spanish: ("Demasiadas pestañas.", "En la cabeza, digo.\nCierra unas cuantas. Si importan, volverán.") }
+    Idea { english: ("Low battery.", "Yours. The Mac is fine.\nGo and find a place to recharge."), spanish: ("Batería baja.", "La tuya. El Mac está bien.\nBusca dónde recargar.") }
+    Idea { english: ("It's not a bug.", "This break is a feature.\nEnjoy it."), spanish: ("No es un bug.", "Esta pausa es una feature.\nDisfrútala.") }
+    Idea { english: ("Loading…", "Don't touch anything.\nLook out of the window until you're done."), spanish: ("Cargando…", "No toques nada.\nMira por la ventana hasta que termines.") }
+    Idea { english: ("Someone is wrong online.", "Let them be.\nGo and get some water."), spanish: ("Internet se equivoca.", "Déjalo estar.\nVe por un vaso de agua.") }
+    Idea { english: ("Plot twist.", "You find the bug as soon as you walk away from it.\nTry it."), spanish: ("Giro de guion.", "El error aparece en cuanto te alejas de él.\nHaz la prueba.") }
+    Idea { english: ("Your spine says hi.", "It asks whether you plan to stretch it today."), spanish: ("Saludos de tu columna.", "Pregunta si piensas estirarla hoy.") }
+]
+
+/// Which idea the break says, or `None` when the user wrote something else.
+pub fn Settings.idea(s: Settings) -> Option<u64> {
+    for i in 0..IDEAS.len() {
+        for (title, message) in [IDEAS[i].english, IDEAS[i].spanish] { if s.title == title && s.message == message { return .Some(i) } }
+    }
+    .None
+}
+
+/// Makes the break say an idea, in the language of its texts.
+priv fn Settings.say_idea(mut s: Settings, i: u64) {
+    let (title, message) = if s.spanish { IDEAS[i].spanish } else { IDEAS[i].english }
+    s.title = title.clone()
+    s.message = message.clone()
+}
+
+/// What the break said before.
+priv struct Said { title: str, message: str, spanish: bool }
+
+/// Gives the ideas in any order, and remembers the way back.
+pub struct Deck {
+    priv chance: std.rand.Rng
+    /// Those that haven't come yet.
+    priv left: Vec<u64> = []
+    priv past: Vec<Said> = []
+}
+
+pub fn Deck.open(seed: u64) -> Deck { Deck { chance: std.rand.seeded(seed) } }
+
+pub fn Deck.can_go_back(d: Deck) -> bool { !d.past.is_empty() }
+
+priv fn Deck.remember(mut d: Deck, s: Settings) { d.past.push(Said { title: s.title.clone(), message: s.message.clone(), spanish: s.spanish }) }
+
+/// Takes an idea that isn't what the break says now. None comes again until all of them did.
+priv fn Deck.take(mut d: Deck, now: Option<u64>) -> u64 {
+    d.left = [i for i in d.left if now != .Some(i)]
+    if d.left.is_empty() {
+        d.left = [i for i in 0..IDEAS.len() if now != .Some(i)]
+        d.chance.shuffle(mut d.left)
+    }
+    d.left.pop() ?? 0
+}
+
+/// Makes the break say something else.
+pub fn Deck.draw(mut d: Deck, mut s: Settings) {
+    d.remember(s)
+    s.say_idea(d.take(s.idea()))
+}
+
+/// Makes the break speak the other language: the same idea in it, or any when the text is of the user.
+pub fn Deck.speak(mut d: Deck, mut s: Settings, spanish: bool) {
+    if s.spanish == spanish { return }
+    d.remember(s)
+    let i = s.idea() ?? d.take(.None)
+    s.spanish = spanish
+    s.say_idea(i)
+}
+
+/// Makes the break say what it said before that.
+pub fn Deck.go_back(mut d: Deck, mut s: Settings) {
+    let last = try { d.past.pop()? } catch { std.NotFound { .. } => return }
+    s.title = last.title.clone()
+    s.message = last.message.clone()
+    s.spanish = last.spanish
+}

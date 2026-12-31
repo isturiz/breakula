@@ -105,7 +105,6 @@ pub extern service Mac {
     @objc("stringWithUTF8String:") fn string(cls: Obj, text: std.ffi.CStr) -> Obj
     @objc("UTF8String") fn utf8(s: Obj) -> Option<str>
     @objc_class("NSLocale") fn locale_class() -> Obj
-    @objc("preferredLanguages") fn languages(cls: Obj) -> Obj
     @objc("localeWithLocaleIdentifier:") fn locale(cls: Obj, id: Obj) -> Obj
     @objc_class("NSTimeZone") fn zone_class() -> Obj
     @objc("timeZoneForSecondsFromGMT:") fn zone(cls: Obj, seconds: i64) -> Obj
@@ -119,6 +118,10 @@ pub extern service Mac {
     @objc_class("NSUserDefaults") fn defaults_class() -> Obj
     @objc("standardUserDefaults") fn standard_defaults(cls: Obj) -> Obj
     @objc("stringForKey:") fn setting(d: Obj, key: Obj) -> Option<Obj>
+    @objc("stringArrayForKey:") fn setting_list(d: Obj, key: Obj) -> Option<Obj>
+    @objc("removeObjectForKey:") fn forget(d: Obj, key: Obj)
+    @objc("persistentDomainForName:") fn settings_of(d: Obj, name: Obj) -> Option<Obj>
+    @objc("isEqual:") fn is_same(o: Obj, other: Obj) -> bool
     @objc_class("NSData") fn data_class() -> Obj
     @objc("dataWithBytes:length:") fn data_of(cls: Obj, @ptr bytes: [u8], n: u64) -> Obj
     @objc("writeToFile:atomically:") fn write_data(d: Obj, path: Obj, whole: bool) -> bool
@@ -248,6 +251,7 @@ pub extern service Mac {
     @objc_class("NSButton") fn button_class() -> Obj
     @objc("buttonWithTitle:target:action:") fn button(cls: Obj, title: Obj, to: Obj, action: Selector) -> Obj
     @objc("buttonWithImage:target:action:") fn image_button(cls: Obj, image: Obj, to: Obj, action: Selector) -> Obj
+    @objc("buttonWithTitle:image:target:action:") fn full_button(cls: Obj, title: Obj, image: Obj, to: Obj, action: Selector) -> Obj
     @objc("checkboxWithTitle:target:action:") fn checkbox(cls: Obj, title: Obj, to: Obj, action: Selector) -> Obj
     @objc("setBordered:") fn set_bordered(o: Obj, on: bool)
     @objc("setAttributedTitle:") fn set_styled_title(o: Obj, title: Obj)
@@ -294,6 +298,9 @@ pub extern service Mac {
     @objc("setString:") fn set_string(o: Obj, text: Obj)
     @objc("string") fn typed(o: Obj) -> Obj
     @objc("setAllowsUndo:") fn set_undo(o: Obj, on: bool)
+    @objc("abortEditing") fn stop_typing(o: Obj) -> bool
+    @objc("undoManager") fn undoer(o: Obj) -> Option<Obj>
+    @objc("removeAllActions") fn forget_all(undoer: Obj)
 
     // Menu bar
     @objc_class("NSStatusBar") fn bar_class() -> Obj
@@ -394,10 +401,28 @@ pub fn text_of(s: Obj) -> str needs { Mac } {
 
 pub fn app() -> Obj needs { Mac } { Mac.shared_app(Mac.app_class()) }
 
-/// Whether macOS speaks Spanish. If not, Breakula speaks English.
-pub fn in_spanish() -> bool needs { Mac } {
-    let list = Mac.languages(Mac.locale_class())
+/// Where macOS keeps the languages of the user, and of each app that has its own. System Settings changes the same ones.
+priv const LANGUAGES: str = "AppleLanguages"
+
+/// Whether Breakula speaks Spanish. If not, it speaks English.
+pub fn in_spanish(store: Obj) -> bool needs { Mac } {
+    let .Some(list) = Mac.setting_list(store, ns(LANGUAGES)) else { return false }
     Mac.count(list) > 0 && text_of(Mac.at(list, 0)).starts_with("es")
+}
+
+/// Whether Breakula speaks Spanish though macOS may not, or `None` when it speaks as macOS does.
+pub fn own_language(store: Obj) -> Option<bool> needs { Mac } {
+    let .Some(own) = Mac.setting_list(store, ns(LANGUAGES)) else { return .None }
+    let .Some(all) = Mac.settings_of(store, ns("NSGlobalDomain")) else { return .None }
+    if Mac.get(all, ns(LANGUAGES)) is .Some(list) && Mac.is_same(own, list) { .None } else { .Some(in_spanish(store)) }
+}
+
+/// Gives Breakula a language of its own, or that of macOS.
+pub fn set_language(store: Obj, spanish: Option<bool>) needs { Mac } {
+    match spanish {
+        .Some(yes) => Mac.put(store, Mac.array_with(Mac.array_class(), ns(if yes { "es" } else { "en" })), ns(LANGUAGES))
+        .None => Mac.forget(store, ns(LANGUAGES))
+    }
 }
 
 /// Milliseconds of a clock that goes on while the Mac sleeps.

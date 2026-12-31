@@ -51,10 +51,11 @@ pub fn main() {
         let pool = Mac.pool_push()
         // An app without an icon in the Dock.
         let _ = Mac.set_policy(app(), 1)
-        let kit = Kit.open(in_spanish())
+        let store = own_store()
+        let kit = Kit.open(in_spanish(store))
         Mac.set_delegate(app(), kit.hearer.target)
         Mac.finish_launching(app())
-        let s = State.open(kit, own_store())
+        let s = State.open(kit, store)
         make_main_menu(kit)
         kit.hearer.listen()
         stay_on_time()
@@ -286,6 +287,14 @@ pub fn State.obey(mut s: State, c: Command) needs { Everything, std.Unsafe } {
             // What macOS says, which may not be what was asked.
             p.set(.AtLogin, opens_at_login())
         }
+        .AppLanguage => s.change_language()
+        .OtherText | .LastText | .TextLanguage => {
+            if std.mem.replace(mut s.preferences, .None) is .Some(p) {
+                p.change_text(c, mut s.settings)
+                s.preferences = .Some(move p)
+            }
+            s.settings.save(s.store)
+        }
         .TrySound => s.play(false)
         .FirstColors => {
             let first = Settings.first(s.kit.spanish)
@@ -320,6 +329,18 @@ priv fn State.obey_hours(mut s: State, h: HourField) needs { Mac, std.Unsafe } {
     s.settings.save(s.store)
 }
 
+/// Speaks the language that was chosen in the window, from now on.
+priv fn State.change_language(mut s: State) needs { Everything, std.Unsafe } {
+    let .Some(p) = std.mem.replace(mut s.preferences, .None) else { return }
+    set_language(s.store, p.read_language())
+    s.kit.spanish = in_spanish(s.store)
+    p.speak(s.kit, s.settings)
+    s.preferences = .Some(move p)
+    // The menu is written again, and what is on the screen opens again.
+    s.lines = .None
+    s.obey(.ScreensChanged)
+}
+
 priv fn State.turn_off(mut s: State, off: Off) needs { Mac } {
     s.hush()
     s.timer.turn_off(off, clock_now(), s.settings)
@@ -341,7 +362,7 @@ priv fn State.remember(mut s: State, off: Off) needs { Mac } {
 
 priv fn State.open_preferences(mut s: State) needs { Mac, std.Unsafe } {
     let shown = if s.preferences is .Some(p) { p.is_shown() } else { false }
-    if s.preferences.is_none() { s.preferences = .Some(Preferences.open(s.kit, s.settings)) } else if !shown { s.refresh_preferences() }
+    if s.preferences.is_none() { s.preferences = .Some(Preferences.open(s.kit, s.store, s.settings)) } else if !shown { s.refresh_preferences() }
     if s.preferences is .Some(p) && !s.kit.hidden { p.show() }
 }
 

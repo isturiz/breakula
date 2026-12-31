@@ -15,6 +15,8 @@ extern service Stage {
     @objc("numberOfItems") fn lines(m: breakula.Obj) -> i64
     @objc("subviews") fn subviews(v: breakula.Obj) -> breakula.Obj
     @objc("isKindOfClass:") fn is_a(o: breakula.Obj, cls: breakula.Obj) -> bool
+    @objc("currentEditor") fn editor(field: breakula.Obj) -> Option<breakula.Obj>
+    @objc("undo") fn undo(undoer: breakula.Obj)
     @objc("insertText:replacementRange:") fn insert(v: breakula.Obj, text: breakula.Obj, move at: Span)
     @objc("postNotificationName:object:") fn say(center: breakula.Obj, name: breakula.Obj, about: Option<breakula.Obj>)
     @objc("sendAction:to:") fn send(o: breakula.Obj, action: breakula.Selector, to: breakula.Obj) -> bool
@@ -285,6 +287,32 @@ fn settings(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.St
     settle(mut s)
     wrong += expect(s.settings.message.starts_with("Drink water.\nLook at"), "a message is kept while it's typed")
 
+    let typed = s.settings.message.clone()
+    use_control(mut s, .OtherText) { _ => }
+    wrong += expect(s.settings.message != typed && s.settings.idea().is_some() && shows_text(s), "the button writes another text")
+    let first = s.settings.title.clone()
+    use_control(mut s, .OtherText) { _ => }
+    wrong += expect(s.settings.title != first && shows_text(s), "and another one")
+    use_control(mut s, .TextLanguage) { o => breakula.Mac.choose(o, 1) }
+    let i = s.settings.idea() ?? 0
+    wrong += expect(s.settings.title == breakula.IDEAS[i].spanish.0 && shows_text(s), "the text is in Spanish")
+    wrong += expect(read_menu(s).starts_with("|Next break in "), "and the menu still in English")
+    for _ in 0..3 { use_control(mut s, .LastText) { _ => } }
+    wrong += expect(s.settings.message == typed && !s.settings.spanish && shows_text(s), "what was typed can come back")
+    let title = s.settings.title.clone()
+    if s.preferences is .Some(p) && p.page.title is .Some(field) {
+        let _ = breakula.Mac.focus(p.window, .Some(field))
+        if Stage.editor(field) is .Some(e) { Stage.insert(e, breakula.ns("Tea. "), Span { at: 0, length: 0 }) }
+    }
+    settle(mut s)
+    wrong += expect(s.settings.title == "Tea. $title", "a title is kept while it's typed")
+    use_control(mut s, .OtherText) { _ => }
+    if s.preferences is .Some(p) && p.page.message is .Some(o) && breakula.Mac.undoer(o) is .Some(undoer) { Stage.undo(undoer) }
+    settle(mut s)
+    wrong += expect(s.settings.idea().is_some() && shows_text(s), "the button replaces it, and undoing what was typed doesn't break the new one")
+    use_control(mut s, .LastText) { _ => }
+    wrong += expect(s.settings.title == "Tea. $title" && shows_text(s), "and it can come back too")
+
     if s.preferences is .Some(p) { breakula.Mac.select_tab(p.tabs, 2) }
     s.obey(.Tab)
     use_control(mut s, .MainColor) { o => breakula.Mac.set_color(o, breakula.Mac.color(breakula.Mac.color_class(), 0.0, 0.2, 1.0, 1.0)) }
@@ -298,7 +326,25 @@ fn settings(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.St
     wrong += expect(s.settings.main == breakula.RED, "the colors can be as at the start")
     if s.preferences is .Some(p) { breakula.Mac.select_tab(p.tabs, 3) }
     s.obey(.Tab)
-    wrong
+    let before = breakula.in_spanish(store())
+    use_control(mut s, .AppLanguage) { o => breakula.Mac.choose(o, 2) }
+    wrong += expect(read_menu(s).starts_with("|Próxima pausa en ") && breakula.own_language(store()) == .Some(true), "the menu speaks Spanish")
+    wrong += expect(s.settings.message == typed && !s.settings.spanish, "and the text of the break doesn't change")
+    s.obey(.StartNow)
+    s.tick()
+    wrong += expect(!s.cards.is_empty() && press(s.cards[0].window, "Terminar pausa"), "nor does its button stay in English")
+    settle(mut s)
+    use_control(mut s, .AppLanguage) { o => breakula.Mac.choose(o, 1) }
+    wrong += expect(read_menu(s).starts_with("|Next break in ") && breakula.own_language(store()) == .Some(false), "it speaks English again")
+    use_control(mut s, .AppLanguage) { o => breakula.Mac.choose(o, 0) }
+    wrong + expect(breakula.in_spanish(store()) == before && s.kit.spanish == before, "or what macOS speaks")
+}
+
+/// Whether the window has the title and the message of the settings.
+fn shows_text(s: breakula.State) -> bool needs { Rehearsing } {
+    let .Some(p) = s.preferences else { return false }
+    let (.Some(title), .Some(message)) = (p.page.title, p.page.message) else { return false }
+    breakula.text_of(breakula.Mac.text(title)) == s.settings.title && breakula.text_of(breakula.Mac.typed(message)) == s.settings.message
 }
 
 fn use_hours(mut s: breakula.State, h: breakula.HourField, f: (breakula.Obj) -> ()) needs { Rehearsing, std.Unsafe } {

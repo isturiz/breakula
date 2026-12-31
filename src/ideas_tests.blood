@@ -1,0 +1,62 @@
+namespace breakula
+
+test "ideas fit on a card, and each is there once" {
+    for i in 0..IDEAS.len() {
+        for (title, message) in [IDEAS[i].english, IDEAS[i].spanish] {
+            assert !title.is_empty() && title == title.trim() && title.len() <= 28 && !title.contains("\n")
+            assert !message.is_empty() && message == message.trim() && message.lines().len() <= 3
+            let s = Settings.first(false)
+            s.title = title.clone()
+            s.message = message.clone()
+            assert s.idea() == .Some(i)
+        }
+    }
+}
+
+test "at first a break says the first idea" { for spanish in [false, true] { assert Settings.first(spanish).idea() == .Some(0) } }
+
+test "all ideas come before one comes again" (seed: u64) {
+    let s = Settings.first(false)
+    let d = Deck.open(seed)
+    let seen: Set<u64> = Set.new()
+    for _ in 1..IDEAS.len() {
+        d.draw(mut s)
+        assert seen.insert(s.idea() ?? 0)
+    }
+    assert !seen.contains(0)
+    // Also when they begin again, the next one is another.
+    for _ in 0..IDEAS.len() * 3 {
+        let before = s.idea()
+        d.draw(mut s)
+        assert s.idea() != before && s.idea().is_some()
+    }
+}
+
+test "ideas come in the language of the texts" {
+    let s = Settings.first(true)
+    let d = Deck.open(1)
+    d.draw(mut s)
+    let i = s.idea() ?? 0
+    assert s.title == IDEAS[i].spanish.0 && s.message == IDEAS[i].spanish.1
+    d.speak(mut s, false)
+    assert !s.spanish && s.title == IDEAS[i].english.0 && s.message == IDEAS[i].english.1
+}
+
+test "what the user wrote can come back" {
+    let s = Settings.first(false)
+    let d = Deck.open(1)
+    assert !d.can_go_back()
+    s.title = "Drink something"
+    d.draw(mut s)
+    d.speak(mut s, true)
+    d.speak(mut s, true)
+    assert d.can_go_back() && s.spanish
+    d.go_back(mut s)
+    d.go_back(mut s)
+    assert s.title == "Drink something" && s.message == IDEAS[0].english.1 && !s.spanish && !d.can_go_back()
+    d.go_back(mut s)
+    assert s.title == "Drink something"
+    // In the other language it says something of its own.
+    d.speak(mut s, true)
+    assert s.idea().is_some() && s.spanish
+}

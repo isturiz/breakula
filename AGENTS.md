@@ -20,7 +20,8 @@ called through one `extern service`, `Mac`.
 - To try the app with other settings without keeping them, give them as arguments:
   `build/Breakula.app/Contents/MacOS/Breakula -launched 1 -frequency 10 -length 5`. Notifications work only
   when it's opened with `open`.
-- Texts are in English and in Spanish, side by side: `kit.say("…", "…")`.
+- Texts are in English and in Spanish, side by side: `kit.say("…", "…")`. What a break can say is in
+  `ideas.blood`, and has a language of its own. Its titles fit in one line of the card, beside «Terminar pausa».
 - The version of Breakula is written only in `package.blood`. The version of Blood is written only in
   `package.blood` and `package.lock`. `.github/workflows/upgrade.yml` opens a pull request when there's a new
   one, and merges it if nothing else changes and the tests pass.
