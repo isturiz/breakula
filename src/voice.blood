@@ -3,14 +3,14 @@ namespace breakula
 
 pub bundle Everything = { Mac, objc.BlockSys, objc.DarwinBlockRuntime }
 
-/// Plays a sound, and gives it so that it can be stopped and released.
+/// Plays a sound, and gives it so that it can fade and be released.
 pub fn Sound.play(s: Sound, lower: bool, volume: f64) -> Option<Obj> needs { Mac } {
     if s == .Silence || volume <= 0.0 { return .None }
     let file = wav(s.samples(lower))
-    let .Some(sound) = Mac.init_sound(Mac.alloc(Mac.sound_class()), Mac.data_of(Mac.data_class(), file, file.len())) else { return .None }
-    Mac.set_volume(sound, volume.to_f32())
-    let _ = Mac.play(sound)
-    .Some(sound)
+    let .Some(player) = Mac.init_player(Mac.alloc(Mac.player_class()), Mac.data_of(Mac.data_class(), file, file.len()), 0) else { return .None }
+    Mac.set_volume(player, volume.to_f32())
+    let _ = Mac.play(player)
+    .Some(player)
 }
 
 /// Asks macOS whether notifications may be shown. It asks the user only the first time, and the answer comes as a command.

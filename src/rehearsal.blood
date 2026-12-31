@@ -137,6 +137,22 @@ fn breaks(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.Stdi
     let pressed = if s.cards.is_empty() { false } else { press(s.cards[0].window, "End Break") }
     settle(mut s)
     wrong += expect(pressed && s.cards.is_empty(), "End Break ends it")
+    // So low that nobody hears it.
+    s.settings.sound = .Drop
+    s.settings.volume = 0.01
+    s.obey(.StartNow)
+    s.tick()
+    let first = s.sound
+    wrong += expect(first.is_some(), "a break begins with a sound")
+    s.obey(.EndRest)
+    s.tick()
+    wrong += expect(s.sound.is_some() && s.sound != first && s.fading == first, "ending it lets that sound fade, and plays the one of the end")
+    s.obey(.StartNow)
+    s.obey(.OffAlways)
+    s.tick()
+    wrong += expect(s.sound.is_none(), "turning the breaks off only lets it fade")
+    s.obey(.TurnOn)
+    s.settings.sound = .Silence
     s.settings.ends = false
     s.obey(.StartNow)
     s.tick()

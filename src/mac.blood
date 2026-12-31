@@ -136,6 +136,12 @@ pub extern service Mac {
     @objc("setHasShadow:") fn set_has_shadow(w: Obj, on: bool)
     @objc("setHidesOnDeactivate:") fn set_hides(w: Obj, on: bool)
     @objc("setBecomesKeyOnlyIfNeeded:") fn set_shy(w: Obj, on: bool)
+    @objc("setIgnoresMouseEvents:") fn let_clicks_through(w: Obj, on: bool)
+    @objc_class("NSAnimationContext") fn animations_class() -> Obj
+    @objc("beginGrouping") fn begin_animations(cls: Obj)
+    @objc("endGrouping") fn end_animations(cls: Obj)
+    @objc("currentContext") fn animations(cls: Obj) -> Obj
+    @objc("accessibilityDisplayShouldReduceMotion") fn wants_stillness(workspace: Obj) -> bool
     @objc("setAlphaValue:") fn set_alpha(o: Obj, alpha: f64)
     @objc("animator") fn animator(o: Obj) -> Obj
     @objc("contentView") fn content(w: Obj) -> Obj
@@ -174,6 +180,11 @@ pub extern service Mac {
     @objc("setFromValue:") fn set_from(a: Obj, value: Obj)
     @objc("setToValue:") fn set_to(a: Obj, value: Obj)
     @objc("setDuration:") fn set_duration(a: Obj, seconds: f64)
+    @objc_class("CAMediaTimingFunction") fn pace_class() -> Obj
+    @objc("functionWithName:") fn pace(cls: Obj, name: Obj) -> Obj
+    @objc("setTimingFunction:") fn set_pace(a: Obj, pace: Obj)
+    @objc("setFillMode:") fn set_fill_mode(a: Obj, mode: Obj)
+    @objc("setRemovedOnCompletion:") fn set_removed(a: Obj, on: bool)
     @objc("addAnimation:forKey:") fn animate(l: Obj, a: Obj, name: Obj)
     @objc_class("NSNumber") fn number_class() -> Obj
     @objc("numberWithDouble:") fn number(cls: Obj, n: f64) -> Obj
@@ -335,11 +346,11 @@ pub extern service Mac {
     fn finish_image(w: Obj) -> bool = "CGImageDestinationFinalize"
 
     // Sounds
-    @objc_class("NSSound") fn sound_class() -> Obj
-    @objc("initWithData:") fn init_sound(s: Obj, data: Obj) -> Option<Obj>
-    @objc("setVolume:") fn set_volume(s: Obj, volume: f32)
-    @objc("play") fn play(s: Obj) -> bool
-    @objc("stop") fn stop(s: Obj) -> bool
+    @objc_class("AVAudioPlayer") fn player_class() -> Obj
+    @objc("initWithData:error:") fn init_player(p: Obj, data: Obj, error: u64) -> Option<Obj>
+    @objc("setVolume:") fn set_volume(p: Obj, volume: f32)
+    @objc("setVolume:fadeDuration:") fn fade_volume(p: Obj, volume: f32, seconds: f64)
+    @objc("play") fn play(p: Obj) -> bool
 
     // Opening at login
     @objc_class("SMAppService") fn login_class() -> Obj

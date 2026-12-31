@@ -156,12 +156,48 @@ pub fn Kit.window(k: Kit, area: Rect, level: i64) -> Obj needs { Mac } {
     w
 }
 
-/// Shows a window little by little, with the keys or without them.
-pub fn Kit.appear(k: Kit, window: Obj, keys: bool) needs { Mac } {
+/// How long windows take to come and to go, in milliseconds.
+pub const COMING: i64 = 320
+pub const GOING: i64 = 380
+
+/// Shows a window little by little, with the keys or without them, while `moving` comes from `away` points below its place, or above it when that's negative.
+pub fn Kit.appear(k: Kit, window: Obj, keys: bool, moving: Obj, away: f64) needs { Mac } {
     if k.hidden { return }
     Mac.set_alpha(window, 0.0)
     if keys { Mac.show(window, .None) } else { Mac.show_quietly(window) }
-    Mac.set_alpha(Mac.animator(window), 1.0)
+    fade(window, 1.0, COMING)
+    slide(moving, away, 0.0, COMING, "easeOut")
+}
+
+/// Hides a window in the same way. Whoever asks closes it after `GOING`.
+pub fn Kit.vanish(k: Kit, window: Obj, moving: Obj, away: f64) needs { Mac } {
+    if k.hidden { return }
+    Mac.let_clicks_through(window, true)
+    fade(window, 0.0, GOING)
+    slide(moving, 0.0, away, GOING, "easeIn")
+}
+
+priv fn fade(window: Obj, to: f64, time: i64) needs { Mac } {
+    let all = Mac.animations_class()
+    Mac.begin_animations(all)
+    Mac.set_duration(Mac.animations(all), time.to_f64() / 1000.0)
+    Mac.set_alpha(Mac.animator(window), to)
+    Mac.end_animations(all)
+}
+
+/// Moves a layer up or down, unless there is no way to go or the user asked macOS for less motion.
+priv fn slide(layer: Obj, from: f64, to: f64, time: i64, pace: str) needs { Mac } {
+    if from == to || Mac.wants_stillness(Mac.workspace(Mac.workspace_class())) { return }
+    let a = Mac.animation(Mac.animation_class(), ns("transform.translation.y"))
+    let numbers = Mac.number_class()
+    Mac.set_from(a, Mac.number(numbers, from))
+    Mac.set_to(a, Mac.number(numbers, to))
+    Mac.set_duration(a, time.to_f64() / 1000.0)
+    Mac.set_pace(a, Mac.pace(Mac.pace_class(), ns(pace)))
+    // It stays where it ends, until the window is closed.
+    Mac.set_fill_mode(a, ns("forwards"))
+    Mac.set_removed(a, false)
+    Mac.animate(layer, a, ns("slide"))
 }
 
 pub fn close(window: Obj) needs { Mac } {

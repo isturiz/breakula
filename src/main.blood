@@ -35,7 +35,11 @@ pub struct State {
     toast: Option<Bar> = .None
     toast_until: i64 = 0
     pub preferences: Option<Preferences> = .None
-    sound: Option<Obj> = .None
+    pub sound: Option<Obj> = .None
+    /// The sound before that one, while it fades.
+    pub fading: Option<Obj> = .None
+    /// Windows that are going away, and until when.
+    leaving: Vec<(Obj, i64)> = []
     /// Whether macOS shows our notifications.
     may_notify: bool = false
     /// When the timer has to look again.
@@ -134,6 +138,21 @@ pub fn State.tick(mut s: State) needs { Mac, std.Unsafe } {
     s.agree(m)
     s.next = s.timer.next(s.settings)
     if s.toast.is_some() { s.next = std.num.min(s.next, s.toast_until) }
+    let still: Vec<(Obj, i64)> = []
+    for (window, until) in s.leaving {
+        if until > m.now {
+            still.push((window, until))
+            s.next = std.num.min(s.next, until)
+        } else { close(window) }
+    }
+    s.leaving = move still
+}
+
+/// Lets a window go away little by little.
+priv fn State.leave(mut s: State, window: Obj, moving: Obj, away: f64) needs { Mac } {
+    if s.kit.hidden { close(window); return }
+    s.kit.vanish(window, moving, away)
+    s.leaving.push((window, clock_now() + GOING))
 }
 
 priv fn State.react(mut s: State, e: Event) needs { Mac, std.Unsafe } {
@@ -157,7 +176,7 @@ priv fn State.agree(mut s: State, m: Moment) needs { Mac, std.Unsafe } {
         if s.bar.is_none() && pointed_screen() is .Some(screen) {
             s.close_toast()
             let b = Bar.ask(s.kit, Mac.free_frame(screen), s.settings, s.timer, m.now)
-            s.kit.appear(b.window, false)
+            s.kit.appear(b.window, false, Mac.layer(Mac.content(b.window)), 0.0)
             s.bar = .Some(move b)
         }
         if s.bar is .Some(b) { b.count(s.timer.countdown(m.now), s.kit) }
@@ -170,7 +189,7 @@ priv fn State.agree(mut s: State, m: Moment) needs { Mac, std.Unsafe } {
             s.cards = open_cards(s.kit, s.settings, Progress { left, whole: until - since })
             s.since = m.now
             // Without a backdrop the other windows can be used, so their keys stay with them.
-            for i in 0..s.cards.len() { s.kit.appear(s.cards[i].window, i == 0 && s.settings.backdrop) }
+            for i in 0..s.cards.len() { s.kit.appear(s.cards[i].window, i == 0 && s.settings.backdrop, s.cards[i].layer, s.cards[i].room) }
         }
         for c in s.cards { c.count(left) }
     } else { s.close_cards() }
@@ -181,21 +200,24 @@ priv fn State.agree(mut s: State, m: Moment) needs { Mac, std.Unsafe } {
     if s.timer.off == .No && (!s.settings.on || s.settings.off_until.is_some()) { s.remember(.No) }
 }
 
-priv fn State.close_bar(mut s: State) needs { Mac } { if std.mem.replace(mut s.bar, .None) is .Some(b) { b.close() } }
+priv fn State.close_bar(mut s: State) needs { Mac } { if std.mem.replace(mut s.bar, .None) is .Some(b) { s.leave(b.window, Mac.layer(Mac.content(b.window)), 0.0) } }
 
-priv fn State.close_toast(mut s: State) needs { Mac } { if std.mem.replace(mut s.toast, .None) is .Some(b) { b.close() } }
+priv fn State.close_toast(mut s: State) needs { Mac } { if std.mem.replace(mut s.toast, .None) is .Some(b) { s.leave(b.window, Mac.layer(Mac.content(b.window)), 0.0) } }
 
 priv fn State.close_cards(mut s: State) needs { Mac } {
-    for c in s.cards { c.close() }
-    s.cards.clear()
+    for c in std.mem.take(mut s.cards) { s.leave(c.window, c.layer, c.room) }
 }
 
 priv fn State.play(mut s: State, lower: bool) needs { Mac } {
-    if std.mem.replace(mut s.sound, .None) is .Some(old) {
-        let _ = Mac.stop(old)
-        Mac.release(old)
-    }
+    s.hush()
     s.sound = s.settings.sound.play(lower, s.settings.volume)
+}
+
+/// Lets the sound that is heard fade.
+priv fn State.hush(mut s: State) needs { Mac } {
+    let .Some(now) = std.mem.replace(mut s.sound, .None) else { return }
+    Mac.fade_volume(now, 0.0, GOING.to_f64() / 1000.0)
+    if std.mem.replace(mut s.fading, .Some(now)) is .Some(old) { Mac.release(old) }
 }
 
 /// Says something with a notification, or with a bar when macOS wouldn't show one.
@@ -208,7 +230,7 @@ priv fn State.announce(mut s: State, title: str, body: str) needs { Mac, std.Uns
     let .Some(screen) = pointed_screen() else { return }
     s.close_toast()
     let b = Bar.tell(s.kit, Mac.free_frame(screen), s.settings, title, body)
-    s.kit.appear(b.window, false)
+    s.kit.appear(b.window, false, Mac.layer(Mac.content(b.window)), 0.0)
     s.toast = .Some(move b)
     s.toast_until = clock_now() + TOLD
 }
@@ -220,11 +242,14 @@ priv fn State.hear_keys(mut s: State, e: Obj) -> bool needs { Mac, std.Unsafe } 
     if !s.cards.any({ c => c.window == window }) { return false }
     let code = Mac.key_code(e)
     if s.settings.ends && clock_now() - s.since >= TYPING && (code == RETURN || code == ENTER || code == ESCAPE || code == SPACE) {
-        let _ = s.timer.finish(clock_now(), s.settings)
+        s.end_rest()
         s.tick()
     }
     true
 }
+
+/// Ends the break before its time, with the sound of its end.
+priv fn State.end_rest(mut s: State) needs { Mac, std.Unsafe } { if s.timer.finish(clock_now(), s.settings) is .Some(e) { s.react(e) } }
 
 pub fn State.obey(mut s: State, c: Command) needs { Everything, std.Unsafe } {
     let now = clock_now()
@@ -232,8 +257,7 @@ pub fn State.obey(mut s: State, c: Command) needs { Everything, std.Unsafe } {
         .StartNow => if !(s.timer.phase is .Resting { .. }) { let e = s.timer.begin(now, s.settings); s.react(e) }
         .Snooze => s.timer.snooze(now, s.settings)
         .Skip => s.timer.skip(now, s.settings)
-        // Who ends a break knows it, so there is no sound.
-        .EndRest => { let _ = s.timer.finish(now, s.settings) }
+        .EndRest => s.end_rest()
         .TurnOn => s.turn_on()
         .Off30 => s.turn_off(.Until { time: now + MINUTE * 30 })
         .Off60 => s.turn_off(.Until { time: now + HOUR })
@@ -296,6 +320,7 @@ priv fn State.obey_hours(mut s: State, h: HourField) needs { Mac, std.Unsafe } {
 }
 
 priv fn State.turn_off(mut s: State, off: Off) needs { Mac } {
+    s.hush()
     s.timer.turn_off(off, clock_now(), s.settings)
     s.remember(off)
 }

@@ -7,6 +7,6 @@ Package {
     deps: [Dep { name: "objc", source: .Blood, allow_ffi: true }]
     ffi: Ffi {
         symbols: ["*"]
-        macos: Link { frameworks: ["AppKit", "CoreGraphics", "ImageIO", "QuartzCore", "ServiceManagement", "UserNotifications"] }
+        macos: Link { frameworks: ["AppKit", "CoreGraphics", "ImageIO", "QuartzCore", "AVFAudio", "ServiceManagement", "UserNotifications"] }
     }
 }

@@ -3,6 +3,10 @@ namespace breakula
 
 pub struct Card {
     pub window: Obj
+    /// The layer of the card itself, which moves when it comes and goes.
+    pub layer: Obj
+    /// How far it can move in its window.
+    pub room: f64
     priv time: Obj
 }
 
@@ -52,7 +56,7 @@ pub fn Card.open(kit: Kit, screen: Rect, s: Settings, p: Progress) -> Card needs
     Mac.set_alignment(time, 2)
     let _ = put_in(card, time, Rect { x: CARD_WIDTH - CARD_PAD - 120.0, y: height - CARD_PAD - 8.0 - 10.0 - 18.0, w: 120.0, h: 18.0 })
     add_track(kit, card, Rect { x: CARD_PAD, y: height - CARD_PAD - 8.0, w: inner, h: 8.0 }, s.text, p)
-    Card { window, time }
+    Card { window, layer, room: if s.backdrop { 22.0 } else { 0.0 }, time }
 }
 
 /// The line that fills until the end of the break. Core Animation moves it, so nothing here has to.
