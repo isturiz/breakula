@@ -1,0 +1,32 @@
+/// What Breakula says without a window: sounds and notifications.
+namespace breakula
+
+pub bundle Everything = { Mac, objc.BlockSys, objc.DarwinBlockRuntime }
+
+/// Plays a sound, and gives it so that it can be stopped and released.
+pub fn Sound.play(s: Sound, lower: bool, volume: f64) -> Option<Obj> needs { Mac } {
+    if s == .Silence || volume <= 0.0 { return .None }
+    let file = wav(s.samples(lower))
+    let .Some(sound) = Mac.init_sound(Mac.alloc(Mac.sound_class()), Mac.data_of(Mac.data_class(), file, file.len())) else { return .None }
+    Mac.set_volume(sound, volume.to_f32())
+    let _ = Mac.play(sound)
+    .Some(sound)
+}
+
+/// Asks macOS whether notifications may be shown. It asks the user only the first time, and the answer comes as a command.
+pub fn ask_to_notify() needs { Everything } {
+    if !has_bundle() { return }
+    let done = Mac.on_allowed() { yes, _error => tell(if yes { Command.MayNotify.number() } else { Command.MayNotNotify.number() }) }
+    // Only with a text: the sounds are ours.
+    Mac.ask_to_notify(Mac.notices(Mac.notices_class()), 4, done)
+    objc.once_block_release(move done)
+}
+
+pub fn notify(title: str, body: str) needs { Mac } {
+    let n = Mac.make(Mac.notice_class())
+    defer Mac.release(n)
+    Mac.set_title(n, ns(title))
+    Mac.set_body(n, ns(body))
+    // With the same name, a new one takes the place of the last.
+    Mac.notify(Mac.notices(Mac.notices_class()), Mac.request(Mac.request_class(), ns("break"), n, 0), 0)
+}

@@ -1,0 +1,282 @@
+/// Goes through breaks and settings with events like those of macOS, in windows that are never shown, and checks what comes out: `blood run breakula.rehearsal.main`. It needs a screen, and touches no settings but its own, which it deletes.
+namespace breakula.rehearsal
+
+@target(os: "macos")
+extern service Stage {
+    @objc("initWithSuiteName:") fn suite(d: breakula.Obj, name: breakula.Obj) -> breakula.Obj
+    @objc("removePersistentDomainForName:") fn forget(d: breakula.Obj, name: breakula.Obj)
+    @objc("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:")
+    fn key(cls: breakula.Obj, kind: u64, move at: breakula.Point, flags: u64, time: f64, window: i64, context: Option<breakula.Obj>, text: breakula.Obj, plain: breakula.Obj, again: bool, code: u16) -> Option<breakula.Obj>
+    @objc("windowNumber") fn number(w: breakula.Obj) -> i64
+    @objc("title") fn title(o: breakula.Obj) -> breakula.Obj
+    @objc("itemAtIndex:") fn line(m: breakula.Obj, i: i64) -> breakula.Obj
+    @objc("submenu") fn submenu(l: breakula.Obj) -> Option<breakula.Obj>
+    @objc("numberOfItems") fn lines(m: breakula.Obj) -> i64
+    @objc("subviews") fn subviews(v: breakula.Obj) -> breakula.Obj
+    @objc("isKindOfClass:") fn is_a(o: breakula.Obj, cls: breakula.Obj) -> bool
+    @objc("insertText:replacementRange:") fn insert(v: breakula.Obj, text: breakula.Obj, move at: Span)
+    @objc("postNotificationName:object:") fn say(center: breakula.Obj, name: breakula.Obj, about: Option<breakula.Obj>)
+    @objc("sendAction:to:") fn send(o: breakula.Obj, action: breakula.Selector, to: breakula.Obj) -> bool
+    @objc("setDoubleValue:") fn slide(o: breakula.Obj, to: f64)
+}
+
+@derive(Copy) @repr(C)
+struct Span { at: u64, length: u64 }
+
+const SUITE: str = "breakula.rehearsal"
+
+bundle Rehearsing = { breakula.Everything, Stage }
+
+fn expect(ok: bool, what: str) -> u64 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(if ok { "ok    $what" } else { "WRONG $what" })
+    if ok { 0 } else { 1 }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let wrong = provide { std.Unsafe } { provide { breakula.Mac, objc.BlockSys, objc.DarwinBlockRuntime, Stage } {
+        let pool = breakula.Mac.pool_push()
+        defer breakula.Mac.pool_pop(pool)
+        let _ = breakula.Mac.set_policy(breakula.app(), 1)
+        let kit = breakula.Kit.open(false)
+        kit.hidden = true
+        breakula.Mac.finish_launching(breakula.app())
+        kit.hearer.listen()
+        defer Stage.forget(store(), breakula.ns(SUITE))
+        breaks(kit) + menus(kit) + settings(kit) + hours(kit) + news(kit)
+    } }
+    if wrong == 0 { 0 } else { 1 }
+}
+
+fn store() -> breakula.Obj needs { Rehearsing } { Stage.suite(breakula.Mac.alloc(breakula.Mac.defaults_class()), breakula.ns(SUITE)) }
+
+fn start(kit: breakula.Kit) -> breakula.State needs { Rehearsing, std.Unsafe } {
+    let s = breakula.State.open(kit, store())
+    // Nobody may be here while this runs, and nobody has to hear it.
+    s.settings.smart = false
+    s.settings.sound = .Silence
+    s.timer.unlock()
+    s
+}
+
+/// Handles what is in the queue of events.
+fn settle(mut s: breakula.State) needs { Rehearsing, std.Unsafe } {
+    for _ in 0..12 {
+        s.next = breakula.clock_now() + 5
+        let _ = breakula.turn(mut s)
+    }
+    s.tick()
+}
+
+/// The buttons in a view, with those of the views in it.
+fn buttons(v: breakula.Obj) -> Vec<breakula.Obj> needs { Rehearsing } {
+    let out: Vec<breakula.Obj> = []
+    let all = Stage.subviews(v)
+    for i in 0..breakula.Mac.count(all) {
+        let one = breakula.Mac.at(all, i)
+        if Stage.is_a(one, breakula.Mac.button_class()) { out.push(one) } else { for b in buttons(one) { out.push(b) } }
+    }
+    out
+}
+
+/// Presses the button with this title.
+fn press(window: breakula.Obj, title: str) -> bool needs { Rehearsing } {
+    for b in buttons(breakula.Mac.content(window)) {
+        if breakula.text_of(Stage.title(b)) == title {
+            breakula.Mac.click(b, .None)
+            return true
+        }
+    }
+    false
+}
+
+fn press_bar(mut s: breakula.State, title: str) -> bool needs { Rehearsing, std.Unsafe } {
+    let found = if s.bar is .Some(b) { press(b.window, title) } else { false }
+    settle(mut s)
+    found
+}
+
+/// Makes it time for a break.
+fn hurry(mut s: breakula.State) needs { Rehearsing, std.Unsafe } {
+    s.timer.due = breakula.clock_now()
+    s.tick()
+}
+
+fn key(mut s: breakula.State, code: u16) needs { Rehearsing, std.Unsafe } {
+    if s.cards.is_empty() { return }
+    let t = breakula.ns("x")
+    let .Some(e) = Stage.key(breakula.Mac.event_class(), 10, breakula.Point { x: 0.0, y: 0.0 }, 0, 0.0, Stage.number(s.cards[0].window), .None, t, t, false, code) else { return }
+    breakula.Mac.post(breakula.app(), e, false)
+    settle(mut s)
+}
+
+fn breaks(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.Stdio } {
+    Stage.forget(store(), breakula.ns(SUITE))
+    let s = start(kit)
+    s.tick()
+    let wrong = expect(s.bar.is_none() && s.cards.is_empty(), "at first there is nothing on the screen")
+    hurry(mut s)
+    wrong += expect(s.bar.is_some(), "the bar asks for a break")
+    wrong += expect(press_bar(mut s, "Snooze") && s.bar.is_none() && s.timer.snoozes == 1, "Snooze puts it off")
+    wrong += expect(s.timer.due - breakula.clock_now() > breakula.MINUTE * 2, "it comes back three minutes later")
+    hurry(mut s)
+    wrong += expect(!press_bar(mut s, "Skip"), "there is no Skip unless it's allowed")
+    wrong += expect(press_bar(mut s, "Start") && s.bar.is_none() && !s.cards.is_empty(), "Start begins the break")
+    key(mut s, 53)
+    wrong += expect(!s.cards.is_empty(), "a key that is still being typed doesn't end it")
+    s.since -= 10_000
+    key(mut s, 0)
+    wrong += expect(!s.cards.is_empty(), "a letter doesn't end it")
+    key(mut s, 53)
+    wrong += expect(s.cards.is_empty() && s.timer.phase == .Working, "Escape ends it")
+    s.obey(.StartNow)
+    s.tick()
+    let pressed = if s.cards.is_empty() { false } else { press(s.cards[0].window, "End Break") }
+    settle(mut s)
+    wrong += expect(pressed && s.cards.is_empty(), "End Break ends it")
+    s.settings.ends = false
+    s.obey(.StartNow)
+    s.tick()
+    s.since -= 10_000
+    key(mut s, 53)
+    wrong += expect(!s.cards.is_empty() && !press(s.cards[0].window, "End Break"), "it can't be ended when that isn't allowed")
+    s.obey(.OffAlways)
+    s.tick()
+    wrong += expect(s.cards.is_empty(), "turning the breaks off ends it")
+    s.obey(.TurnOn)
+    s.settings.backdrop = false
+    s.obey(.StartNow)
+    s.tick()
+    let small = if s.cards.is_empty() { false } else { breakula.Mac.frame(s.cards[0].window).w < 600.0 }
+    wrong += expect(small, "without a backdrop the window is only the card")
+    s.obey(.ScreensChanged)
+    s.tick()
+    wrong += expect(s.cards.len() == breakula.Mac.count(breakula.Mac.screens(breakula.Mac.screen_class())), "there is a card on each screen after they change")
+    let _ = s.timer.finish(breakula.clock_now(), s.settings)
+    s.tick()
+    s.settings.kind = .Reminder
+    hurry(mut s)
+    wrong + expect(s.bar.is_none() && s.cards.is_empty() && s.timer.phase == .Working, "a notification opens no window")
+}
+
+fn titles(menu: breakula.Obj) -> str needs { Rehearsing } {
+    let out = ""
+    for i in 0..Stage.lines(menu) {
+        let line = Stage.line(menu, i)
+        out.push("|${breakula.text_of(Stage.title(line))}")
+        if Stage.submenu(line) is .Some(m) { out.push(" >${titles(m)}<") }
+    }
+    out
+}
+
+fn menus(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.Stdio } {
+    Stage.forget(store(), breakula.ns(SUITE))
+    let s = start(kit)
+    s.tick()
+    let wrong = expect(titles(s.menu()).starts_with("|Next break in 28 minutes||Start Break Now|Turn Breaks Off >|For 30 Minutes|"), "the menu says when the next break is")
+    s.obey(.Off60)
+    s.tick()
+    wrong += expect(titles(s.menu()).starts_with("|Breaks are off for 1 hour||Start Break Now|Turn Breaks On|"), "the menu says for how long they are off")
+    let again = start(kit)
+    wrong += expect(again.timer.off is .Until { .. }, "they are still off when the app opens again")
+    s.obey(.TurnOn)
+    s.tick()
+    wrong += expect(!(start(kit).timer.off is .Until { .. }), "and on after they were turned on")
+    s.obey(.StartNow)
+    s.tick()
+    wrong + expect(titles(s.menu()).contains(" left||End Break|"), "during a break the menu can end it")
+}
+
+/// Uses a control as somebody would, after `f` changed it.
+fn use_control(mut s: breakula.State, c: breakula.Command, f: (breakula.Obj) -> ()) needs { Rehearsing, std.Unsafe } {
+    let found: Option<breakula.Obj> = .None
+    if s.preferences is .Some(p) { for (known, o) in p.page.fields { if known == c { found = .Some(o) } } }
+    let .Some(o) = found else { return }
+    f(o)
+    let _ = Stage.send(o, s.kit.hearer.action, s.kit.hearer.target)
+    settle(mut s)
+}
+
+fn settings(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.Stdio } {
+    Stage.forget(store(), breakula.ns(SUITE))
+    let s = start(kit)
+    s.obey(.Preferences)
+    let wrong = expect(s.preferences.is_some(), "the settings open")
+    use_control(mut s, .Every) { o => breakula.Mac.set_date(o, breakula.Mac.date_at(breakula.Mac.date_class(), 5400.0)) }
+    wrong += expect(s.settings.every == breakula.MINUTE * 90, "the frequency is an hour and a half")
+    wrong += expect(titles(s.menu()).starts_with("|Next break in 1 h 30 min|"), "and the countdown begins again with it")
+    use_control(mut s, .Every) { o => breakula.Mac.set_date(o, breakula.Mac.date_at(breakula.Mac.date_class(), 0.0)) }
+    wrong += expect(s.settings.every == breakula.MINUTE, "there is at least a minute between breaks")
+    use_control(mut s, .SkipsOn) { o => breakula.Mac.set_state(o, 1) }
+    use_control(mut s, .SnoozeLimit) { o => breakula.Mac.choose(o, 3) }
+    wrong += expect(s.settings.skips && s.settings.snooze_limit == 3, "skipping and the limit are set")
+    use_control(mut s, .BreaksOn) { o => breakula.Mac.set_state(o, 0) }
+    wrong += expect(s.timer.off == .Always, "the switch turns the breaks off")
+    s.obey(.TurnOn)
+    let on = false
+    if s.preferences is .Some(p) { for (known, o) in p.page.fields { if known == .BreaksOn { on = breakula.Mac.state(o) == 1 } } }
+    wrong += expect(on, "and it's on again when the menu turns them on")
+    if s.preferences is .Some(p) && p.page.message is .Some(text) { Stage.insert(text, breakula.ns("Drink water.\n"), Span { at: 0, length: 0 }) }
+    settle(mut s)
+    wrong += expect(s.settings.message.starts_with("Drink water.\nLook at"), "a message is kept while it's typed")
+
+    if s.preferences is .Some(p) { breakula.Mac.select_tab(p.tabs, 2) }
+    s.obey(.Tab)
+    use_control(mut s, .MainColor) { o => breakula.Mac.set_color(o, breakula.Mac.color(breakula.Mac.color_class(), 0.0, 0.2, 1.0, 1.0)) }
+    wrong += expect(s.settings.main.text() == "#0033ff", "the color is blue")
+    use_control(mut s, .Opacity) { o => Stage.slide(o, 0.25) }
+    use_control(mut s, .ChooseSound) { o => breakula.Mac.choose(o, 0) }
+    wrong += expect(s.settings.opacity == 0.25 && s.settings.sound == .Silence, "the backdrop and the sound are set")
+    let read = breakula.Settings.load(store(), false)
+    wrong += expect(read == s.settings, "all of it is there when the app opens again")
+    s.obey(.FirstColors)
+    wrong += expect(s.settings.main == breakula.RED, "the colors can be as at the start")
+    if s.preferences is .Some(p) { breakula.Mac.select_tab(p.tabs, 3) }
+    s.obey(.Tab)
+    wrong
+}
+
+fn use_hours(mut s: breakula.State, h: breakula.HourField, f: (breakula.Obj) -> ()) needs { Rehearsing, std.Unsafe } {
+    let found: Option<breakula.Obj> = .None
+    if s.preferences is .Some(p) { for (known, o) in p.page.hours { if known == h { found = .Some(o) } } }
+    let .Some(o) = found else { return }
+    f(o)
+    let _ = Stage.send(o, s.kit.hearer.action, s.kit.hearer.target)
+    settle(mut s)
+}
+
+fn hours(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.Stdio } {
+    Stage.forget(store(), breakula.ns(SUITE))
+    let s = start(kit)
+    s.obey(.Preferences)
+    if s.preferences is .Some(p) { breakula.Mac.select_tab(p.tabs, 1) }
+    s.obey(.Tab)
+    let field = breakula.HourField { day: 1, span: 0, part: .Add }
+    use_hours(mut s, field) { _ => }
+    let wrong = expect(s.settings.week[1].text() == "1 540-1080 1140-1380", "hours are added")
+    use_hours(mut s, breakula.HourField { span: 1, part: .To, ..field }) { o => breakula.Mac.set_date(o, breakula.Mac.date_at(breakula.Mac.date_class(), 79_200.0)) }
+    wrong += expect(s.settings.week[1].text() == "1 540-1080 1140-1320", "their end is changed")
+    use_hours(mut s, breakula.HourField { part: .CopyAll, ..field }) { _ => }
+    wrong += expect(s.settings.week[6].text() == "0 540-1080 1140-1320", "they are copied to all days")
+    use_hours(mut s, breakula.HourField { span: 1, part: .Remove, ..field }) { _ => }
+    use_hours(mut s, breakula.HourField { day: 6, span: 0, part: .On }) { o => breakula.Mac.set_state(o, 1) }
+    wrong += expect(s.settings.week[1].text() == "1 540-1080" && s.settings.week[6].on, "they are removed, and Sunday is on")
+    for d in 0..7 { s.settings.week[d].on = false }
+    s.settings.has_hours = true
+    s.tick()
+    wrong + expect(titles(s.menu()).starts_with("|Outside of working hours|"), "there are no breaks outside of them")
+}
+
+/// What macOS says gets to the timer.
+fn news(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.Stdio } {
+    Stage.forget(store(), breakula.ns(SUITE))
+    let s = start(kit)
+    s.tick()
+    let center = breakula.Mac.center_of(breakula.Mac.workspace(breakula.Mac.workspace_class()))
+    Stage.say(center, breakula.ns("NSWorkspaceSessionDidResignActiveNotification"), .None)
+    settle(mut s)
+    hurry(mut s)
+    let wrong = expect(s.bar.is_none(), "nothing begins while somebody else uses the Mac")
+    Stage.say(center, breakula.ns("NSWorkspaceSessionDidBecomeActiveNotification"), .None)
+    settle(mut s)
+    wrong + expect(s.bar.is_some(), "the bar comes when they are back")
+}

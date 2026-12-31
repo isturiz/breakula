@@ -1,0 +1,18 @@
+/// Places in points, from the top left corner of what they are in.
+namespace breakula
+
+@derive(Copy, Eq, Show) @repr(C)
+pub struct Point { pub x: f64, pub y: f64 }
+
+@derive(Copy, Eq, Show) @repr(C)
+pub struct Size { pub w: f64, pub h: f64 }
+
+@derive(Copy, Eq, Show) @repr(C)
+pub struct Rect { pub x: f64, pub y: f64, pub w: f64, pub h: f64 }
+
+pub fn Rect.right(r: Rect) -> f64 { r.x + r.w }
+pub fn Rect.bottom(r: Rect) -> f64 { r.y + r.h }
+pub fn Rect.contains(r: Rect, p: Point) -> bool { p.x >= r.x && p.y >= r.y && p.x < r.right() && p.y < r.bottom() }
+
+/// Something of this size in the middle of `r`, on whole points.
+pub fn Rect.middle(r: Rect, size: Size) -> Rect { Rect { x: (r.x + (r.w - size.w) / 2.0).round(), y: (r.y + (r.h - size.h) / 2.0).round(), w: size.w, h: size.h } }

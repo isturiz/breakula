@@ -1,0 +1,177 @@
+/// What windows are made of.
+namespace breakula
+
+/// Who hears of a click, and how it's called.
+@derive(Copy)
+pub struct Hearer { pub target: Obj, pub action: Selector }
+
+/// The classes that AppKit doesn't have, and what all windows need.
+@derive(Copy)
+pub struct Kit {
+    /// A panel that takes keys, though it has no title.
+    pub panel: Obj
+    /// A view that counts from its top left corner.
+    pub view: Obj
+    /// A button that hears the first click on a window that isn't in front.
+    pub button: Obj
+    pub hearer: Hearer
+    pub spanish: bool
+    /// Whether windows are only made, and not shown.
+    pub hidden: bool = false
+}
+
+/// To be called once.
+pub fn Kit.open(spanish: bool) -> Kit needs { Mac } {
+    let panel = grown(Mac.panel_class(), c"BreakulaPanel") { cls => let _ = Mac.add_answer(cls, Mac.selector(c"canBecomeKeyWindow"), Mac.yes(), c"B@:") }
+    let view = grown(Mac.view_class(), c"BreakulaView") { cls => let _ = Mac.add_answer(cls, Mac.selector(c"isFlipped"), Mac.yes(), c"B@:") }
+    let button = grown(Mac.button_class(), c"BreakulaButton") { cls => let _ = Mac.add_answer_to(cls, Mac.selector(c"acceptsFirstMouse:"), Mac.yes_to(), c"B@:@") }
+    let ear = grown(Mac.object_class(), c"BreakulaHearer") { cls =>
+        let _ = Mac.add_action(cls, Mac.selector(c"breakulaChosen:"), Mac.chosen(), c"v@:@")
+        let _ = Mac.add_action(cls, Mac.selector(c"breakulaHeard:"), Mac.heard(), c"v@:@")
+        let _ = Mac.add_reopen(cls, Mac.selector(c"applicationShouldHandleReopen:hasVisibleWindows:"), Mac.reopened(), c"B@:@B")
+    }
+    Kit { panel, view, button, hearer: Hearer { target: Mac.make(ear), action: Mac.selector(c"breakulaChosen:") }, spanish }
+}
+
+priv fn grown(parent: Obj, name: std.ffi.CStr, add: (Obj) -> ()) -> Obj needs { Mac } {
+    let .Some(cls) = Mac.new_class(parent, name, 0) else { return parent }
+    add(cls)
+    Mac.finish_class(cls)
+    cls
+}
+
+pub fn Kit.say(k: Kit, english: str, spanish: str) -> str { if k.spanish { spanish.clone() } else { english.clone() } }
+
+pub fn Color.for_text(c: Color, alpha: f64 = 1.0) -> Obj needs { Mac } { Mac.color(Mac.color_class(), c.r, c.g, c.b, alpha) }
+
+/// Gives a layer a color.
+pub fn paint(layer: Obj, c: Color, alpha: f64) needs { Mac } {
+    let made = Mac.srgb(c.r, c.g, c.b, alpha)
+    defer Mac.release_cf(made)
+    Mac.set_fill(layer, made)
+}
+
+pub fn edge(layer: Obj, c: Color, alpha: f64, width: f64) needs { Mac } {
+    let made = Mac.srgb(c.r, c.g, c.b, alpha)
+    defer Mac.release_cf(made)
+    Mac.set_border(layer, made)
+    Mac.set_border_width(layer, width)
+}
+
+/// Adds a view to another, which keeps it.
+pub fn put_in(parent: Obj, v: Obj, r: Rect) -> Obj needs { Mac } {
+    Mac.set_frame(v, r)
+    Mac.add_view(parent, v)
+    v
+}
+
+/// An empty view inside of another.
+pub fn Kit.plain(k: Kit, parent: Obj, r: Rect) -> Obj needs { Mac } {
+    let v = Mac.init_view(Mac.alloc(k.view), r)
+    defer Mac.release(v)
+    put_in(parent, v, r)
+}
+
+/// How words look on the bar and on the card.
+@derive(Copy)
+pub struct Ink { pub size: f64, pub weight: f64, pub color: Color, pub alpha: f64 = 1.0 }
+
+/// Words in several lines when they are longer than `width`. Gives them with their size, and nobody has placed them yet.
+pub fn words(text: str, ink: Ink, width: f64, apart: f64 = 0.0) -> (Obj, Size) needs { Mac, std.Unsafe } {
+    let label = Mac.long_label(Mac.label_class(), ns(text))
+    Mac.set_selectable(label, false)
+    let lines = Mac.make(Mac.paragraph_class())
+    defer Mac.release(lines)
+    Mac.set_line_space(lines, apart)
+    let styled = styled_text(text, Mac.font(Mac.font_class(), ink.size, ink.weight), ink.color.for_text(ink.alpha), lines)
+    defer Mac.release(styled.0)
+    Mac.set_styled_text(label, styled.0)
+    Mac.set_most_width(label, width)
+    let s = Mac.natural_size(label)
+    // With exactly its natural width, macOS cuts the last letter.
+    (label, Size { w: std.num.min(s.w.ceil() + 4.0, width), h: s.h.ceil() })
+}
+
+/// Text with a look, which whoever asks releases, and its width in one line.
+priv fn styled_text(text: str, font: Obj, color: Obj, paragraph: Obj) -> (Obj, f64) needs { Mac, std.Unsafe } {
+    let how = Mac.dictionary(Mac.dictionary_class())
+    Mac.put(how, font, Mac.font_key().read())
+    Mac.put(how, color, Mac.color_key().read())
+    Mac.put(how, paragraph, Mac.paragraph_key().read())
+    (Mac.init_styled(Mac.alloc(Mac.styled_class()), ns(text), how), Mac.text_size(ns(text), how).w)
+}
+
+/// Words in one line, with digits that are all as wide, so that they don't move when they change.
+pub fn counter(text: str, ink: Ink) -> Obj needs { Mac } {
+    let label = Mac.label(Mac.label_class(), ns(text))
+    Mac.set_font(label, Mac.digits_font(Mac.font_class(), ink.size, ink.weight))
+    Mac.set_text_color(label, ink.color.for_text(ink.alpha))
+    label
+}
+
+pub const BUTTON_HEIGHT: f64 = 34.0
+
+/// A button that is only an edge around its title, with its width. Nobody has placed it yet.
+pub fn Kit.edged(k: Kit, title: str, c: Command, color: Color) -> (Obj, f64) needs { Mac, std.Unsafe } {
+    let b = Mac.button(k.button, ns(title), k.hearer.target, k.hearer.action)
+    Mac.set_tag(b, c.number())
+    Mac.set_bordered(b, false)
+    Mac.use_layers(b, true)
+    Mac.set_corners(Mac.layer(b), 7.0)
+    (b, paint_edged(b, title, color))
+}
+
+/// Gives such a button its color, and says how wide it wants to be.
+pub fn paint_edged(b: Obj, title: str, color: Color) -> f64 needs { Mac, std.Unsafe } {
+    let middle = Mac.make(Mac.paragraph_class())
+    defer Mac.release(middle)
+    Mac.set_alignment(middle, 1)
+    let styled = styled_text(title, Mac.font(Mac.font_class(), 13.0, 0.3), color.for_text(), middle)
+    defer Mac.release(styled.0)
+    Mac.set_styled_title(b, styled.0)
+    edge(Mac.layer(b), color, 0.32, 1.0)
+    (styled.1 + 30.0).ceil()
+}
+
+/// Without a title, and without taking the place of the app in front.
+priv const PANEL_STYLE: u64 = 128
+/// On all spaces, still during Mission Control, not in the cycle of windows, and over full screen apps.
+priv const PANEL_BEHAVIOR: u64 = 1 | 16 | 64 | 256
+
+/// A window for `area`, which AppKit counts from the bottom left, that isn't shown yet.
+pub fn Kit.window(k: Kit, area: Rect, level: i64) -> Obj needs { Mac } {
+    let w = Mac.init_window(Mac.alloc(k.panel), area, PANEL_STYLE, 2, false)
+    Mac.set_released(w, false)
+    Mac.set_level(w, level)
+    Mac.set_behavior(w, PANEL_BEHAVIOR)
+    Mac.set_animation(w, 2)
+    Mac.set_opaque(w, false)
+    Mac.set_fill(w, Mac.no_color(Mac.color_class()))
+    Mac.set_hides(w, false)
+    let v = Mac.init_view(Mac.alloc(k.view), Rect { x: 0.0, y: 0.0, w: area.w, h: area.h })
+    defer Mac.release(v)
+    Mac.use_layers(v, true)
+    Mac.set_content(w, v)
+    w
+}
+
+/// Shows a window little by little, with the keys or without them.
+pub fn Kit.appear(k: Kit, window: Obj, keys: bool) needs { Mac } {
+    if k.hidden { return }
+    Mac.set_alpha(window, 0.0)
+    if keys { Mac.show(window, .None) } else { Mac.show_quietly(window) }
+    Mac.set_alpha(Mac.animator(window), 1.0)
+}
+
+pub fn close(window: Obj) needs { Mac } {
+    Mac.hide(window, .None)
+    Mac.release(window)
+}
+
+/// The screen with the pointer, or the first one. `None` when there are no screens.
+pub fn pointed_screen() -> Option<Obj> needs { Mac } {
+    let all = Mac.screens(Mac.screen_class())
+    let p = Mac.mouse(Mac.event_class())
+    for i in 0..Mac.count(all) { if Mac.frame(Mac.at(all, i)).contains(p) { return .Some(Mac.at(all, i)) } }
+    if Mac.count(all) == 0 { .None } else { .Some(Mac.at(all, 0)) }
+}

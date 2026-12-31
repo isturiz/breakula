@@ -1,0 +1,33 @@
+/// How times are said.
+namespace breakula
+
+/// A countdown, such as 1:05 or 1:00:00. A second that began still counts.
+pub fn digits(left: i64) -> str {
+    let all = (std.num.max(left, 0) + SECOND - 1) / SECOND
+    let two = "${all % 60 / 10}${all % 10}"
+    let minutes = all / 60 % 60
+    if all >= 3600 { "${all / 3600}:${minutes / 10}${minutes % 10}:$two" } else { "$minutes:$two" }
+}
+
+/// A time in words, such as «12 minutes». A minute that began still counts.
+pub fn in_words(time: i64, spanish: bool) -> str {
+    if time <= MINUTE { return if spanish { "menos de un minuto" } else { "less than a minute" } }
+    let all = (time + MINUTE - 1) / MINUTE
+    let hours = all / 60
+    let minutes = all % 60
+    if hours == 0 { return if spanish { "$minutes minutos" } else { "$minutes minutes" } }
+    if minutes == 0 { return if hours == 1 { if spanish { "1 hora" } else { "1 hour" } } else if spanish { "$hours horas" } else { "$hours hours" } }
+    "$hours h $minutes min"
+}
+
+/// The first line of the menu.
+pub fn Status.text(s: Status, spanish: bool) -> str {
+    match s {
+        .Next { left } => if spanish { "Próxima pausa en ${in_words(left, true)}" } else { "Next break in ${in_words(left, false)}" }
+        .Asking => if spanish { "Es hora de una pausa" } else { "It's time for a break" }
+        .Resting { left } => if spanish { "En pausa, quedan ${digits(left)}" } else { "On a break, ${digits(left)} left" }
+        .Off => if spanish { "Pausas desactivadas" } else { "Breaks are off" }
+        .OffFor { left } => if spanish { "Pausas desactivadas durante ${in_words(left, true)}" } else { "Breaks are off for ${in_words(left, false)}" }
+        .Closed => if spanish { "Fuera del horario laboral" } else { "Outside of working hours" }
+    }
+}

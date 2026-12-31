@@ -1,0 +1,85 @@
+/// The break itself: a card in the middle of each screen, over a color that hides the rest.
+namespace breakula
+
+pub struct Card {
+    pub window: Obj
+    priv time: Obj
+}
+
+priv const CARD_WIDTH: f64 = 520.0
+priv const CARD_PAD: f64 = 26.0
+/// Over the windows and the Dock, but below the menu bar, whose menu can always turn the breaks off.
+priv const CARD_LEVEL: i64 = 23
+
+/// How far a break is.
+@derive(Copy)
+pub struct Progress { pub left: i64, pub whole: i64 }
+
+/// A card for each screen, not shown yet.
+pub fn open_cards(kit: Kit, s: Settings, p: Progress) -> Vec<Card> needs { Mac, std.Unsafe } {
+    let all = Mac.screens(Mac.screen_class())
+    [Card.open(kit, Mac.frame(Mac.at(all, i)), s, p) for i in 0..Mac.count(all)]
+}
+
+/// A card for a screen with this frame.
+pub fn Card.open(kit: Kit, screen: Rect, s: Settings, p: Progress) -> Card needs { Mac, std.Unsafe } {
+    let inner = CARD_WIDTH - CARD_PAD * 2.0
+    let button: Option<(Obj, f64)> = if s.ends { .Some(kit.edged(kit.say("End Break", "Terminar pausa"), .EndRest, s.text)) } else { .None }
+    let beside = if button is .Some(b) { b.1 + 16.0 } else { 0.0 }
+    let (title, title_size) = words(s.title, Ink { size: 27.0, weight: 0.3, color: s.text }, inner - beside)
+    let (message, message_size) = words(s.message, Ink { size: 17.0, weight: 0.23, color: s.text, alpha: 0.9 }, inner, 5.0)
+    let title_height = std.num.max(title_size.h, BUTTON_HEIGHT)
+    let message_height = if s.message.trim().is_empty() { 0.0 } else { std.num.min(message_size.h, screen.h * 0.6) }
+    let height = CARD_PAD + title_height + 18.0 + message_height + 28.0 + 18.0 + 10.0 + 8.0 + CARD_PAD
+
+    // The window is as large as the screen when it hides it, and as the card when not.
+    let middle = screen.middle(Size { w: CARD_WIDTH, h: height })
+    let window = kit.window(if s.backdrop { screen } else { middle }, CARD_LEVEL)
+    Mac.set_has_shadow(window, !s.backdrop)
+    let root = Mac.content(window)
+    if s.backdrop { paint(Mac.layer(root), s.main, s.opacity) }
+    let at = if s.backdrop { Rect { x: 0.0, y: 0.0, w: screen.w, h: screen.h }.middle(Size { w: CARD_WIDTH, h: height }) } else { Rect { x: 0.0, y: 0.0, w: CARD_WIDTH, h: height } }
+    let card = kit.plain(root, at)
+    Mac.use_layers(card, true)
+    let layer = Mac.layer(card)
+    paint(layer, s.main, 1.0)
+    Mac.set_corners(layer, 14.0)
+
+    let _ = put_in(card, title, Rect { x: CARD_PAD, y: CARD_PAD + (title_height - title_size.h) / 2.0, w: inner - beside, h: title_size.h })
+    if button is .Some(b) { let _ = put_in(card, b.0, Rect { x: CARD_WIDTH - CARD_PAD - b.1, y: CARD_PAD, w: b.1, h: BUTTON_HEIGHT }) }
+    if message_height > 0.0 { let _ = put_in(card, message, Rect { x: CARD_PAD, y: CARD_PAD + title_height + 18.0, w: inner, h: message_height }) }
+    let time = counter(digits(p.left), Ink { size: 14.0, weight: 0.23, color: s.text, alpha: 0.85 })
+    Mac.set_alignment(time, 2)
+    let _ = put_in(card, time, Rect { x: CARD_WIDTH - CARD_PAD - 120.0, y: height - CARD_PAD - 8.0 - 10.0 - 18.0, w: 120.0, h: 18.0 })
+    add_track(kit, card, Rect { x: CARD_PAD, y: height - CARD_PAD - 8.0, w: inner, h: 8.0 }, s.text, p)
+    Card { window, time }
+}
+
+/// The line that fills until the end of the break. Core Animation moves it, so nothing here has to.
+priv fn add_track(kit: Kit, card: Obj, r: Rect, color: Color, p: Progress) needs { Mac } {
+    let view = kit.plain(card, r)
+    Mac.use_layers(view, true)
+    let back = Mac.layer(view)
+    paint(back, color, 0.25)
+    Mac.set_corners(back, r.h / 2.0)
+    let fill = Mac.make(Mac.layer_class())
+    defer Mac.release(fill)
+    paint(fill, color, 1.0)
+    Mac.set_corners(fill, r.h / 2.0)
+    Mac.set_anchor(fill, Point { x: 0.0, y: 0.5 })
+    let done = 1.0 - p.left.to_f64() / std.num.max(p.whole, 1).to_f64()
+    // Less than its height wouldn't be round.
+    let from = std.num.max(r.w * done, r.h)
+    Mac.set_frame(fill, Rect { x: 0.0, y: 0.0, w: from, h: r.h })
+    Mac.add_layer(back, fill)
+    let a = Mac.animation(Mac.animation_class(), ns("bounds.size.width"))
+    let numbers = Mac.number_class()
+    Mac.set_from(a, Mac.number(numbers, from))
+    Mac.set_to(a, Mac.number(numbers, r.w))
+    Mac.set_duration(a, p.left.to_f64() / 1000.0)
+    Mac.animate(fill, a, ns("fill"))
+}
+
+pub fn Card.count(c: Card, left: i64) needs { Mac } { Mac.set_text(c.time, ns(digits(left))) }
+
+pub fn Card.close(c: Card) needs { Mac } { close(c.window) }

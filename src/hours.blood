@@ -75,3 +75,11 @@ pub fn read_day(text: str) -> Option<Day> {
     }
     if spans.is_empty() { .None } else { .Some(Day { on: parts[0] == "1", spans }) }
 }
+
+/// Adds hours after the last ones, as many as fit before midnight, up to four.
+pub fn Day.add_span(mut d: Day) {
+    if d.spans.is_empty() || d.spans.len() >= MOST_SPANS { return }
+    let last = d.spans[d.spans.len() - 1]
+    let from = std.num.min(last.to + 60, DAY - 60) % DAY
+    d.spans.push(Span { from, to: std.num.min(from + 240, DAY - 1) })
+}

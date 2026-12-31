@@ -1,0 +1,159 @@
+/// What menus, buttons and macOS ask of the main loop. All of it goes through the queue of events, so that all state stays there.
+namespace breakula
+
+@derive(Copy, Eq, Show)
+pub enum Command {
+    OpenMenu
+    StartNow
+    Snooze
+    Skip
+    EndRest
+    TurnOn
+    Off30
+    Off60
+    Off120
+    Off240
+    OffToday
+    OffAlways
+    Preferences
+    About
+    Quit
+    // What macOS says
+    Woke
+    Locked
+    Unlocked
+    ScreensChanged
+    TextChanged
+    MayNotify
+    MayNotNotify
+    // The settings
+    Tab
+    BreaksOn
+    KindOfBreak
+    Every
+    Rest
+    SmartOn
+    IdleFor
+    TellsIdle
+    SnoozesOn
+    SnoozeFor
+    SnoozeLimit
+    SkipsOn
+    EndsOn
+    AtOnce
+    HoursOn
+    MainColor
+    TextColor
+    FirstColors
+    ChooseSound
+    TrySound
+    Volume
+    BackdropOn
+    Opacity
+    AtLogin
+}
+
+/// All of them. The number of a command is its place here, and 0 is none.
+pub const COMMANDS: [Command; 46] = [
+    .OpenMenu, .StartNow, .Snooze, .Skip, .EndRest, .TurnOn, .Off30, .Off60, .Off120, .Off240, .OffToday, .OffAlways, .Preferences, .About, .Quit
+    .Woke, .Locked, .Unlocked, .ScreensChanged, .TextChanged, .MayNotify, .MayNotNotify
+    .Tab, .BreaksOn, .KindOfBreak, .Every, .Rest, .SmartOn, .IdleFor, .TellsIdle, .SnoozesOn, .SnoozeFor, .SnoozeLimit, .SkipsOn, .EndsOn, .AtOnce
+    .HoursOn, .MainColor, .TextColor, .FirstColors, .ChooseSound, .TrySound, .Volume, .BackdropOn, .Opacity, .AtLogin
+]
+
+pub fn Command.number(c: Command) -> i64 {
+    for i in 0..COMMANDS.len() { if COMMANDS[i] == c { return i.to_i64() + 1 } }
+    0
+}
+
+pub fn Command.from_number(n: i64) -> Option<Command> { if n >= 1 && n <= COMMANDS.len().to_i64() { .Some(COMMANDS[(n - 1).to_u64()]) } else { .None } }
+
+@derive(Copy, Eq, Show)
+pub enum HourPart { On, From, To, Add, Remove, CopyAll }
+
+priv const PARTS: [HourPart; 6] = [.On, .From, .To, .Add, .Remove, .CopyAll]
+
+/// A control of the working hours.
+@derive(Copy, Eq, Show)
+pub struct HourField { pub day: u64, pub span: u64, pub part: HourPart }
+
+/// Their numbers begin here, after those of all commands.
+priv const HOURS: i64 = 1000
+
+pub fn HourField.number(h: HourField) -> i64 {
+    let part = 0i64
+    for i in 0..PARTS.len() { if PARTS[i] == h.part { part = i.to_i64() } }
+    HOURS + h.day.to_i64() * 100 + h.span.to_i64() * 10 + part
+}
+
+pub fn HourField.from_number(n: i64) -> Option<HourField> {
+    let left = n - HOURS
+    if left < 0 || left >= 700 || left % 10 >= 6 { return .None }
+    .Some(HourField { day: (left / 100).to_u64(), span: (left / 10 % 10).to_u64(), part: PARTS[(left % 10).to_u64()] })
+}
+
+/// An event of our own, with a number in its data.
+priv const OWN_EVENT: u64 = 15
+priv const OWN_SUBTYPE: i16 = 66
+
+pub fn tell(n: i64) needs { Mac } {
+    let pool = Mac.pool_push()
+    defer Mac.pool_pop(pool)
+    Mac.post(app(), Mac.own_event(Mac.event_class(), OWN_EVENT, Point { x: 0.0, y: 0.0 }, 0, 0.0, 0, .None, OWN_SUBTYPE, n, 0), false)
+}
+
+/// The number in an event that `tell` made.
+pub fn told(event: Obj) -> Option<i64> needs { Mac } { if Mac.kind(event) == OWN_EVENT && Mac.subtype(event) == OWN_SUBTYPE { .Some(Mac.data1(event)) } else { .None } }
+
+@c_fn("breakula_yes")
+pub fn on_yes(_this: Obj, _s: Selector) -> bool { true }
+
+@c_fn("breakula_yes_to")
+pub fn on_yes_to(_this: Obj, _s: Selector, _event: Obj) -> bool { true }
+
+@c_fn("breakula_chosen")
+pub fn on_chosen(_this: Obj, _s: Selector, control: Obj) { provide { Mac } { tell(Mac.tag(control)) } }
+
+/// The app was opened again while it runs.
+@c_fn("breakula_reopened")
+pub fn on_reopened(_this: Obj, _s: Selector, _app: Obj, _windows: bool) -> bool {
+    provide { Mac } { tell(Command.Preferences.number()) }
+    false
+}
+
+/// Which center of macOS says something, with its name and what it means here.
+@derive(Copy)
+priv enum Center { Own, Workspace, Everywhere }
+
+priv const NEWS: [(Center, str, Command); 10] = [
+    (.Workspace, "NSWorkspaceDidWakeNotification", .Woke)
+    (.Workspace, "NSWorkspaceSessionDidResignActiveNotification", .Locked)
+    (.Workspace, "NSWorkspaceSessionDidBecomeActiveNotification", .Unlocked)
+    (.Everywhere, "com.apple.screenIsLocked", .Locked)
+    (.Everywhere, "com.apple.screenIsUnlocked", .Unlocked)
+    (.Own, "NSApplicationDidChangeScreenParametersNotification", .ScreensChanged)
+    (.Own, "NSSystemClockDidChangeNotification", .Woke)
+    (.Own, "NSSystemTimeZoneDidChangeNotification", .Woke)
+    (.Own, "NSControlTextDidChangeNotification", .TextChanged)
+    (.Own, "NSTextDidChangeNotification", .TextChanged)
+]
+
+@c_fn("breakula_heard")
+pub fn on_heard(_this: Obj, _s: Selector, news: Obj) {
+    provide { Mac } {
+        let name = text_of(Mac.name(news))
+        for (_, known, c) in NEWS { if known == name { tell(c.number()) } }
+    }
+}
+
+/// Makes macOS tell when one of `NEWS` happens.
+pub fn Hearer.listen(h: Hearer) needs { Mac } {
+    for (center, name, _) in NEWS {
+        let from = match center {
+            .Own => Mac.default_center(Mac.center_class())
+            .Workspace => Mac.center_of(Mac.workspace(Mac.workspace_class()))
+            .Everywhere => Mac.default_center(Mac.far_center_class())
+        }
+        Mac.observe(from, h.target, Mac.selector(c"breakulaHeard:"), ns(name), .None)
+    }
+}

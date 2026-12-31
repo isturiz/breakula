@@ -1,0 +1,499 @@
+/// The window with the settings, made of the controls of macOS.
+namespace breakula
+
+pub struct Preferences {
+    pub window: Obj
+    priv kit: Kit
+    priv tabs: Obj
+    priv scroller: Obj
+    priv page: Page
+}
+
+priv const WIDTH: f64 = 600.0
+priv const HEIGHT: f64 = 660.0
+priv const TOP: f64 = 112.0
+priv const SIDE: f64 = 24.0
+priv const PAD: f64 = 18.0
+/// The first control of a group, and how wide they can be.
+priv const LEFT: f64 = SIDE + PAD
+priv const INNER: f64 = WIDTH - LEFT * 2.0
+priv const FIELD: f64 = 26.0
+
+/// What is on one tab.
+priv struct Page {
+    kit: Kit
+    view: Obj
+    y: f64 = 20.0
+    fields: Vec<(Command, Obj)> = []
+    hours: Vec<(HourField, Obj)> = []
+    /// Texts that say what a slider is at.
+    numbers: Vec<(Command, Obj)> = []
+    /// What has the colors of the break, which change while they are chosen.
+    themed: Vec<Obj> = []
+    reset: Option<Obj> = .None
+    theme: Option<Obj> = .None
+    title: Option<Obj> = .None
+    message: Option<Obj> = .None
+}
+
+/// A group of controls with an edge around it.
+@derive(Copy)
+priv struct Group { frame: Obj, label: Obj, top: f64 }
+
+/// The longest time that a control shows, a day without its last second.
+priv const DAY_SECONDS: f64 = 86_400.0
+
+pub fn Sound.title(s: Sound, kit: Kit) -> str {
+    match s {
+        .Silence => kit.say("None", "Ninguno"), .Gong => "Gong", .Bowl => kit.say("Singing bowl", "Cuenco")
+        .Bell => kit.say("Bell", "Campana"), .Chime => kit.say("Chime", "Carillón"), .Drop => kit.say("Water drop", "Gota de agua")
+    }
+}
+
+// Pieces
+
+priv fn Page.add(p: Page, o: Obj, r: Rect) -> Obj needs { Mac } { put_in(p.view, o, r) }
+
+priv fn Page.label(p: Page, text: str, x: f64, y: f64, w: f64) -> Obj needs { Mac } {
+    let label = Mac.label(Mac.label_class(), ns(text))
+    Mac.set_font(label, Mac.font(Mac.font_class(), 13.0, 0.23))
+    p.add(label, Rect { x, y, w, h: 18.0 })
+}
+
+priv fn Page.note(mut p: Page, text: str) needs { Mac } {
+    let label = Mac.long_label(Mac.label_class(), ns(text))
+    Mac.set_selectable(label, false)
+    Mac.set_font(label, Mac.font(Mac.font_class(), 12.0, 0.0))
+    Mac.set_text_color(label, Mac.quiet_color(Mac.color_class()))
+    Mac.set_most_width(label, INNER)
+    let h = Mac.natural_size(label).h.ceil()
+    let _ = p.add(label, Rect { x: LEFT, y: p.y, w: INNER, h })
+    p.y += h + 14.0
+}
+
+/// Makes a control tell the main loop when it's used, and remembers it.
+priv fn Page.wire(mut p: Page, o: Obj, c: Command) needs { Mac } {
+    Mac.set_target(o, p.kit.hearer.target)
+    Mac.set_action(o, p.kit.hearer.action)
+    Mac.set_tag(o, c.number())
+    p.fields.push((c, o))
+}
+
+/// Begins a group. With a command it has a switch.
+priv fn Page.begin(mut p: Page, title: str, switched: Option<(Command, bool)>) -> Group needs { Mac } {
+    let frame = Mac.make(Mac.box_class())
+    defer Mac.release(frame)
+    // 4 is a box that looks as it's told.
+    Mac.set_box_kind(frame, 4)
+    Mac.set_title_place(frame, 0)
+    Mac.set_box_fill(frame, Mac.paper_color(Mac.color_class()))
+    Mac.set_border(frame, Mac.edge_color(Mac.color_class()))
+    Mac.set_border_width(frame, 1.0)
+    Mac.set_corners(frame, 10.0)
+    let _ = p.add(frame, Rect { x: SIDE, y: p.y, w: WIDTH - SIDE * 2.0, h: 10.0 })
+    let top = p.y
+    p.y += PAD
+    let label = Mac.label(Mac.label_class(), ns(title))
+    Mac.set_font(label, Mac.font(Mac.font_class(), 15.0, 0.4))
+    let _ = p.add(label, Rect { x: LEFT, y: p.y, w: INNER - 60.0, h: 20.0 })
+    let g = Group { frame, label, top }
+    if switched is .Some(s) {
+        let o = p.toggle(s.1, title)
+        let w = Mac.natural_size(o)
+        Mac.set_frame(o, Rect { x: LEFT + INNER - w.w, y: p.y + (20.0 - w.h) / 2.0, w: w.w, h: w.h })
+        p.wire(o, s.0)
+    }
+    p.y += 32.0
+    g
+}
+
+priv fn Page.toggle(p: Page, on: bool, says: str) -> Obj needs { Mac } {
+    let o = Mac.make(Mac.switch_class())
+    defer Mac.release(o)
+    Mac.set_state(o, if on { 1 } else { 0 })
+    Mac.set_spoken(o, ns(says))
+    p.add(o, Rect { x: 0.0, y: 0.0, w: 40.0, h: 24.0 })
+}
+
+priv fn Page.end(mut p: Page, g: Group) needs { Mac } {
+    p.y += PAD - 12.0
+    Mac.set_frame(g.frame, Rect { x: SIDE, y: g.top, w: WIDTH - SIDE * 2.0, h: p.y - g.top })
+    p.y += 18.0
+}
+
+priv fn Page.check(mut p: Page, title: str, c: Command, on: bool) needs { Mac } {
+    let o = Mac.checkbox(Mac.button_class(), ns(title), p.kit.hearer.target, p.kit.hearer.action)
+    Mac.set_state(o, if on { 1 } else { 0 })
+    let _ = p.add(o, Rect { x: LEFT, y: p.y, w: INNER, h: 20.0 })
+    p.wire(o, c)
+    p.y += 28.0
+}
+
+/// A field for a time of day or a length of time, in seconds.
+priv fn Page.picker(p: Page, seconds: f64, least: f64, whole: bool, says: str, at: Point) -> Obj needs { Mac } {
+    let o = Mac.init_view(Mac.alloc(Mac.picker_class()), Rect { x: at.x, y: at.y, w: 100.0, h: FIELD })
+    defer Mac.release(o)
+    // A field with arrows, that shows hours, minutes and maybe seconds.
+    Mac.set_picker_style(o, 0)
+    Mac.set_picker_parts(o, if whole { 0x0e } else { 0x0c })
+    // Lengths of time always look like 00:28:00, and times of the day as they do here.
+    if whole { Mac.set_locale(o, Mac.locale(Mac.locale_class(), ns("en_GB"))) }
+    Mac.set_zone(o, Mac.zone(Mac.zone_class(), 0))
+    Mac.set_first_date(o, Mac.date_at(Mac.date_class(), least))
+    Mac.set_date(o, Mac.date_at(Mac.date_class(), seconds))
+    Mac.set_spoken(o, ns(says))
+    Mac.fit(o)
+    let size = Mac.frame(o)
+    p.add(o, Rect { x: at.x, y: at.y + (FIELD - size.h) / 2.0, w: size.w, h: size.h })
+}
+
+priv fn Page.length(mut p: Page, title: str, c: Command, time: i64, least: i64, x: f64) needs { Mac } {
+    let _ = p.label(title, x, p.y, 160.0)
+    let o = p.picker(time.to_f64() / 1000.0, least.to_f64() / 1000.0, true, title, Point { x, y: p.y + 24.0 })
+    p.wire(o, c)
+}
+
+priv fn Page.choice(mut p: Page, title: str, c: Command, names: Vec<str>, chosen: u64, x: f64, w: f64) needs { Mac } {
+    let _ = p.label(title, x, p.y, w)
+    let o = Mac.make(Mac.choice_class())
+    defer Mac.release(o)
+    for name in names { Mac.add_choice(o, ns(name)) }
+    Mac.choose(o, chosen.to_i64())
+    Mac.set_spoken(o, ns(title))
+    let _ = p.add(o, Rect { x, y: p.y + 24.0, w, h: FIELD })
+    p.wire(o, c)
+}
+
+priv fn Page.slider(mut p: Page, title: str, c: Command, part: f64, x: f64, w: f64) needs { Mac } {
+    let _ = p.label(title, x, p.y, w - 50.0)
+    let number = p.label(percent(part), x + w - 50.0, p.y, 50.0)
+    Mac.set_alignment(number, 2)
+    let o = Mac.slider(Mac.slider_class(), part, 0.0, 1.0, p.kit.hearer.target, p.kit.hearer.action)
+    Mac.set_spoken(o, ns(title))
+    let _ = p.add(o, Rect { x, y: p.y + 24.0, w, h: FIELD })
+    p.wire(o, c)
+    p.numbers.push((c, number))
+}
+
+priv fn percent(part: f64) -> str { "${(part * 100.0).round().to_u64()} %" }
+
+// Tabs
+
+priv fn Page.general(mut p: Page, s: Settings) needs { Mac } {
+    let k = p.kit
+    let third = INNER / 3.0
+    let breaks = p.begin(k.say("Breaks", "Pausas"), .Some((.BreaksOn, s.on)))
+    p.choice(k.say("Type", "Tipo"), .KindOfBreak, [k.say("Popup", "Ventana"), k.say("Notification", "Notificación")], if s.kind == .Popup { 0 } else { 1 }, LEFT, third - 24.0)
+    p.length(k.say("Frequency", "Frecuencia"), .Every, s.every, MINUTE, LEFT + third)
+    p.length(k.say("Length", "Duración"), .Rest, s.rest, SECOND, LEFT + third * 2.0)
+    p.y += 66.0
+    let _ = p.label(k.say("Title", "Título"), LEFT, p.y, INNER)
+    let title = Mac.text_field(Mac.label_class(), ns(s.title))
+    Mac.set_spoken(title, ns(k.say("Title", "Título")))
+    p.title = .Some(p.add(title, Rect { x: LEFT, y: p.y + 24.0, w: INNER, h: 24.0 }))
+    p.y += 64.0
+    let _ = p.label(k.say("Message", "Mensaje"), LEFT, p.y, INNER)
+    let box = Mac.editor(Mac.editor_class())
+    Mac.set_border_kind(box, 1)
+    let text = Mac.document(box)
+    Mac.set_rich(text, false)
+    Mac.set_undo(text, true)
+    Mac.set_font(text, Mac.font(Mac.font_class(), 13.0, 0.0))
+    Mac.set_inset(text, Size { w: 2.0, h: 5.0 })
+    Mac.set_string(text, ns(s.message))
+    Mac.set_spoken(text, ns(k.say("Message", "Mensaje")))
+    let _ = p.add(box, Rect { x: LEFT, y: p.y + 24.0, w: INNER, h: 76.0 })
+    p.message = .Some(text)
+    p.y += 114.0
+    p.end(breaks)
+
+    let smart = p.begin(k.say("Smart Breaks", "Pausas inteligentes"), .Some((.SmartOn, s.smart)))
+    p.y -= 6.0
+    p.note(k.say("Time away from the Mac counts as a break, and the countdown begins again.", "El tiempo lejos del Mac cuenta como pausa, y la cuenta empieza de nuevo."))
+    p.length(k.say("Minimum idle time", "Tiempo mínimo sin usarlo"), .IdleFor, s.idle_for, LEAST_IDLE, LEFT)
+    p.y += 62.0
+    p.check(k.say("Notify me when that happens", "Avisarme cuando ocurra"), .TellsIdle, s.tells_idle)
+    p.end(smart)
+
+    let snooze = p.begin(k.say("Snooze", "Posponer"), .Some((.SnoozesOn, s.snoozes)))
+    p.length(k.say("Length", "Duración"), .SnoozeFor, s.snooze_for, SECOND, LEFT)
+    let limits: Vec<str> = [k.say("No limit", "Sin límite")]
+    for n in 1..11 { limits.push("$n") }
+    p.choice(k.say("Limit", "Límite"), .SnoozeLimit, limits, std.num.min(s.snooze_limit, 10), LEFT + third, third - 24.0)
+    p.y += 64.0
+    p.end(snooze)
+
+    let more = p.begin(k.say("Options", "Opciones"), .None)
+    p.check(k.say("Allow skipping breaks", "Permitir saltar las pausas"), .SkipsOn, s.skips)
+    p.check(k.say("Allow ending breaks early", "Permitir terminar las pausas antes"), .EndsOn, s.ends)
+    p.check(k.say("Start breaks without asking first", "Empezar las pausas sin preguntar antes"), .AtOnce, s.at_once)
+    p.end(more)
+}
+
+priv fn Page.symbol(mut p: Page, name: str, says: str, h: HourField, x: f64) needs { Mac } {
+    let .Some(image) = Mac.symbol(Mac.image_class(), ns(name), .Some(ns(says))) else { return }
+    let o = Mac.image_button(Mac.button_class(), image, p.kit.hearer.target, p.kit.hearer.action)
+    Mac.set_bordered(o, false)
+    Mac.set_tip(o, ns(says))
+    Mac.set_tag(o, h.number())
+    let _ = p.add(o, Rect { x, y: p.y, w: 26.0, h: FIELD })
+    p.hours.push((h, o))
+}
+
+priv fn Page.working_hours(mut p: Page, s: Settings) needs { Mac } {
+    let k = p.kit
+    let g = p.begin(k.say("Working Hours", "Horario laboral"), .Some((.HoursOn, s.has_hours)))
+    p.y -= 6.0
+    p.note(k.say("Breaks come only during these hours.", "Las pausas solo llegan durante estas horas."))
+    let names = if k.spanish { ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"] } else { ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] }
+    for d in 0..s.week.len() {
+        let on = HourField { day: d, span: 0, part: .On }
+        let o = p.toggle(s.week[d].on, names[d])
+        let size = Mac.natural_size(o)
+        Mac.set_frame(o, Rect { x: LEFT, y: p.y + (FIELD - size.h) / 2.0, w: size.w, h: size.h })
+        Mac.set_target(o, k.hearer.target)
+        Mac.set_action(o, k.hearer.action)
+        Mac.set_tag(o, on.number())
+        p.hours.push((on, o))
+        let _ = p.label(names[d], LEFT + size.w + 12.0, p.y + 5.0, 100.0)
+        if !s.week[d].on { p.y += 38.0; continue }
+        for i in 0..s.week[d].spans.len() {
+            let span = s.week[d].spans[i]
+            let x = LEFT + 160.0
+            for (part, minutes, says) in [(HourPart.From, span.from, k.say("from", "desde")), (.To, span.to, k.say("to", "hasta"))] {
+                let h = HourField { day: d, span: i, part }
+                let o = p.picker((minutes % 1440).to_f64() * 60.0, 0.0, false, "${names[d]}, $says", Point { x, y: p.y })
+                Mac.set_target(o, k.hearer.target)
+                Mac.set_action(o, k.hearer.action)
+                Mac.set_tag(o, h.number())
+                p.hours.push((h, o))
+                x += Mac.frame(o).w + 10.0
+                if part == .From {
+                    let to = p.label(k.say("to", "a"), x, p.y + 5.0, 20.0)
+                    Mac.set_text_color(to, Mac.quiet_color(Mac.color_class()))
+                    x += 26.0
+                }
+            }
+            let end = LEFT + INNER
+            if i == 0 {
+                p.symbol("doc.on.doc", k.say("Copy to all days", "Copiar a todos los días"), HourField { day: d, span: 0, part: .CopyAll }, end - 26.0)
+                if s.week[d].spans.len() < MOST_SPANS { p.symbol("plus", k.say("Add hours", "Añadir horas"), HourField { day: d, span: 0, part: .Add }, end - 60.0) }
+            } else { p.symbol("minus", k.say("Remove these hours", "Quitar estas horas"), HourField { day: d, span: i, part: .Remove }, end - 60.0) }
+            p.y += 38.0
+        }
+    }
+    p.end(g)
+}
+
+priv fn Page.customization(mut p: Page, s: Settings) needs { Mac, std.Unsafe } {
+    let k = p.kit
+    let half = INNER / 2.0
+    let theme = p.begin(k.say("Theme", "Tema"), .None)
+    p.theme = .Some(theme.frame)
+    p.themed.push(theme.label)
+    for (c, title, color, x) in [(Command.MainColor, k.say("Main color", "Color principal"), s.main, LEFT), (.TextColor, k.say("Text color", "Color del texto"), s.text, LEFT + half)] {
+        p.themed.push(p.label(title, x, p.y, half - 20.0))
+        let well = Mac.make(Mac.well_class())
+        defer Mac.release(well)
+        Mac.set_color(well, color.for_text())
+        Mac.set_spoken(well, ns(title))
+        let _ = p.add(well, Rect { x, y: p.y + 24.0, w: 84.0, h: 36.0 })
+        p.wire(well, c)
+    }
+    p.y += 76.0
+    let (reset, w) = k.edged(reset_title(k), .FirstColors, s.text)
+    p.reset = .Some(p.add(reset, Rect { x: LEFT, y: p.y, w, h: BUTTON_HEIGHT }))
+    p.y += 46.0
+    p.end(theme)
+    p.recolor(s)
+
+    let audio = p.begin(k.say("Audio", "Sonido"), .None)
+    let chosen = 0u64
+    for i in 0..SOUNDS.len() { if SOUNDS[i] == s.sound { chosen = i } }
+    p.choice(k.say("Break sound", "Sonido de la pausa"), .ChooseSound, [sound.title(k) for sound in SOUNDS], chosen, LEFT, half - 70.0)
+    if Mac.symbol(Mac.image_class(), ns("play.fill"), .Some(ns(k.say("Play the sound", "Reproducir el sonido")))) is .Some(image) {
+        let play = Mac.image_button(Mac.button_class(), image, k.hearer.target, k.hearer.action)
+        let _ = p.add(play, Rect { x: LEFT + half - 64.0, y: p.y + 23.0, w: 40.0, h: 28.0 })
+        p.wire(play, .TrySound)
+    }
+    p.slider(k.say("Volume", "Volumen"), .Volume, s.volume, LEFT + half, half)
+    p.y += 64.0
+    p.end(audio)
+
+    let backdrop = p.begin(k.say("Backdrop", "Fondo"), .Some((.BackdropOn, s.backdrop)))
+    p.y -= 6.0
+    p.note(k.say("Covers the screens with the main color during a break.", "Cubre las pantallas con el color principal durante la pausa."))
+    p.slider(k.say("Opacity", "Opacidad"), .Opacity, s.opacity, LEFT, INNER)
+    p.y += 60.0
+    p.end(backdrop)
+}
+
+priv fn Page.system(mut p: Page) needs { Mac } {
+    let k = p.kit
+    let g = p.begin(k.say("Open at Login", "Abrir al iniciar sesión"), .Some((.AtLogin, opens_at_login())))
+    p.y -= 6.0
+    p.note(k.say("Breakula lives in the menu bar and has no icon in the Dock.", "Breakula vive en la barra de menús y no tiene icono en el Dock."))
+    p.end(g)
+}
+
+priv fn reset_title(k: Kit) -> str { k.say("Reset Colors", "Restaurar colores") }
+
+/// Shows the colors of the break on the group where they are chosen.
+priv fn Page.recolor(p: Page, s: Settings) needs { Mac, std.Unsafe } {
+    let .Some(frame) = p.theme else { return }
+    Mac.set_box_fill(frame, s.main.for_text())
+    for label in p.themed { Mac.set_text_color(label, s.text.for_text()) }
+    if p.reset is .Some(b) { let _ = paint_edged(b, reset_title(p.kit), s.text) }
+}
+
+// The window
+
+pub fn Preferences.open(kit: Kit, s: Settings) -> Preferences needs { Mac, std.Unsafe } {
+    // With a title, and buttons to close and to put it away.
+    let window = Mac.init_window(Mac.alloc(Mac.window_class()), Rect { x: 0.0, y: 0.0, w: WIDTH, h: HEIGHT }, 1 | 2 | 4, 2, false)
+    Mac.set_released(window, false)
+    Mac.set_title(window, ns("Breakula"))
+    Mac.center(window)
+    let root = Mac.init_view(Mac.alloc(kit.view), Rect { x: 0.0, y: 0.0, w: WIDTH, h: HEIGHT })
+    defer Mac.release(root)
+    Mac.set_content(window, root)
+
+    let title = Mac.label(Mac.label_class(), ns(kit.say("Settings", "Ajustes")))
+    Mac.set_font(title, Mac.font(Mac.font_class(), 24.0, 0.4))
+    let _ = put_in(root, title, Rect { x: SIDE, y: 16.0, w: 300.0, h: 32.0 })
+    let tabs = Mac.make(Mac.tabs_class())
+    defer Mac.release(tabs)
+    let names = if kit.spanish { ["General", "Horario laboral", "Personalización", "Sistema"] } else { ["General", "Working Hours", "Customization", "System"] }
+    Mac.set_tab_count(tabs, names.len().to_i64())
+    for i in 0..names.len() { Mac.set_tab(tabs, ns(names[i]), i.to_i64()) }
+    Mac.set_tab_widths(tabs, 2)
+    Mac.select_tab(tabs, 0)
+    Mac.set_target(tabs, kit.hearer.target)
+    Mac.set_action(tabs, kit.hearer.action)
+    Mac.set_tag(tabs, Command.Tab.number())
+    Mac.set_control_size(tabs, 3)
+    let _ = put_in(root, tabs, Rect { x: SIDE, y: 60.0, w: WIDTH - SIDE * 2.0, h: 34.0 })
+    let line = Mac.make(Mac.box_class())
+    defer Mac.release(line)
+    Mac.set_box_kind(line, 2)
+    let _ = put_in(root, line, Rect { x: 0.0, y: TOP - 1.0, w: WIDTH, h: 1.0 })
+    let scroller = Mac.make(Mac.scroller_class())
+    defer Mac.release(scroller)
+    Mac.set_scrolls(scroller, true)
+    Mac.set_draws(scroller, false)
+    let _ = put_in(root, scroller, Rect { x: 0.0, y: TOP, w: WIDTH, h: HEIGHT - TOP })
+    let p = Preferences { window, kit, tabs, scroller, page: Page { kit, view: root } }
+    p.rebuild(s, 0.0)
+    p
+}
+
+/// Makes the tab that is chosen again, as the settings are now.
+priv fn Preferences.rebuild(mut p: Preferences, s: Settings, scrolled: f64) needs { Mac, std.Unsafe } {
+    let view = Mac.init_view(Mac.alloc(p.kit.view), Rect { x: 0.0, y: 0.0, w: WIDTH, h: HEIGHT })
+    defer Mac.release(view)
+    let page = Page { kit: p.kit, view }
+    match Mac.tab(p.tabs) {
+        1 => page.working_hours(s)
+        2 => page.customization(s)
+        3 => page.system()
+        _ => page.general(s)
+    }
+    Mac.set_size(view, Size { w: WIDTH, h: std.num.max(page.y + 4.0, HEIGHT - TOP) })
+    Mac.set_document(p.scroller, view)
+    Mac.scroll_to(view, Point { x: 0.0, y: scrolled })
+    p.page = move page
+}
+
+pub fn Preferences.turn_page(mut p: Preferences, s: Settings) needs { Mac, std.Unsafe } { p.rebuild(s, 0.0) }
+
+pub fn Preferences.refresh(mut p: Preferences, s: Settings) needs { Mac, std.Unsafe } {
+    let seen = Mac.bounds(Mac.content(p.scroller))
+    p.rebuild(s, seen.y)
+}
+
+pub fn Preferences.is_shown(p: Preferences) -> bool needs { Mac } { Mac.is_shown(p.window) }
+
+pub fn Preferences.show(p: Preferences) needs { Mac } {
+    Mac.activate(app(), true)
+    Mac.show(p.window, .None)
+}
+
+/// Shows a switch as it is, when something else changed it.
+pub fn Preferences.set(p: Preferences, c: Command, on: bool) needs { Mac } { for (known, o) in p.page.fields { if known == c { Mac.set_state(o, if on { 1 } else { 0 }) } } }
+
+// Reading what the user chose
+
+priv fn time_in(o: Obj, least: i64) -> i64 needs { Mac } {
+    let seconds = Mac.seconds_of(Mac.date(o)) % DAY_SECONDS
+    std.num.clamp((seconds.round() * 1000.0).to_i64(), least, LONGEST)
+}
+
+priv fn color_in(o: Obj, old: Color) -> Color needs { Mac } {
+    let .Some(c) = Mac.color_in(Mac.chosen_color(o), Mac.srgb_space(Mac.space_class())) else { return old }
+    // A color from a wide screen can be outside of sRGB.
+    Color { r: std.num.clamp(Mac.red(c), 0.0, 1.0), g: std.num.clamp(Mac.green(c), 0.0, 1.0), b: std.num.clamp(Mac.blue(c), 0.0, 1.0) }
+}
+
+/// Whether a switch or a checkbox is on. Other controls don't know that word.
+priv fn is_on(o: Obj) -> bool needs { Mac } { Mac.state(o) == 1 }
+
+/// Takes the value of the control that gave this command.
+pub fn Preferences.read(p: Preferences, c: Command, mut s: Settings) needs { Mac, std.Unsafe } {
+    for (known, o) in p.page.fields {
+        if known != c { continue }
+        match c {
+            .BreaksOn => { s.on = is_on(o) }
+            .KindOfBreak => { s.kind = if Mac.choice(o) == 1 { .Reminder } else { .Popup } }
+            .Every => { s.every = time_in(o, MINUTE) }
+            .Rest => { s.rest = time_in(o, LEAST) }
+            .SmartOn => { s.smart = is_on(o) }
+            .IdleFor => { s.idle_for = time_in(o, LEAST_IDLE) }
+            .TellsIdle => { s.tells_idle = is_on(o) }
+            .SnoozesOn => { s.snoozes = is_on(o) }
+            .SnoozeFor => { s.snooze_for = time_in(o, LEAST) }
+            .SnoozeLimit => { s.snooze_limit = std.num.max(Mac.choice(o), 0).to_u64() }
+            .SkipsOn => { s.skips = is_on(o) }
+            .EndsOn => { s.ends = is_on(o) }
+            .AtOnce => { s.at_once = is_on(o) }
+            .HoursOn => { s.has_hours = is_on(o) }
+            .MainColor => { s.main = color_in(o, s.main) }
+            .TextColor => { s.text = color_in(o, s.text) }
+            .ChooseSound => { s.sound = SOUNDS[std.num.min(std.num.max(Mac.choice(o), 0).to_u64(), SOUNDS.len() - 1)] }
+            .Volume => { s.volume = std.num.clamp(Mac.real(o), 0.0, 1.0) }
+            .BackdropOn => { s.backdrop = is_on(o) }
+            .Opacity => { s.opacity = std.num.clamp(Mac.real(o), 0.0, 1.0) }
+            _ => {}
+        }
+    }
+    for (known, label) in p.page.numbers { if known == c { Mac.set_text(label, ns(percent(if c == .Volume { s.volume } else { s.opacity }))) } }
+    if c == .MainColor || c == .TextColor { p.page.recolor(s) }
+}
+
+pub fn Preferences.read_text(p: Preferences, mut s: Settings) needs { Mac } {
+    if p.page.title is .Some(o) { s.title = text_of(Mac.text(o)) }
+    if p.page.message is .Some(o) { s.message = text_of(Mac.typed(o)) }
+}
+
+pub fn Preferences.read_login(p: Preferences) -> bool needs { Mac } {
+    for (known, o) in p.page.fields { if known == .AtLogin { return is_on(o) } }
+    false
+}
+
+/// Takes what was changed in the working hours.
+pub fn Preferences.read_hours(mut p: Preferences, h: HourField, mut s: Settings) needs { Mac, std.Unsafe } {
+    let used: Option<Obj> = .None
+    for (known, o) in p.page.hours { if known == h { used = .Some(o) } }
+    let .Some(o) = used else { return }
+    match h.part {
+        .From => { s.week[h.day].spans[h.span].from = time_in(o, 0) / MINUTE; return }
+        .To => { s.week[h.day].spans[h.span].to = time_in(o, 0) / MINUTE; return }
+        .On => { s.week[h.day].on = is_on(o) }
+        .Add => s.week[h.day].add_span()
+        .Remove => { let _ = s.week[h.day].spans.try_remove(h.span) }
+        .CopyAll => {
+            let spans = s.week[h.day].spans.clone()
+            for d in 0..s.week.len() { s.week[d].spans = spans.clone() }
+        }
+    }
+    p.refresh(s)
+}

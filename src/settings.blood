@@ -111,8 +111,8 @@ pub fn Settings.pairs(s: Settings) -> Vec<(str, str)> {
         ("smartBreaks", flag(s.smart)), ("idleTime", seconds(s.idle_for)), ("idleNotification", flag(s.tells_idle))
         ("snooze", flag(s.snoozes)), ("snoozeLength", seconds(s.snooze_for)), ("snoozeLimit", "${s.snooze_limit}")
         ("skip", flag(s.skips)), ("endEarly", flag(s.ends)), ("startAtOnce", flag(s.at_once)), ("workingHours", flag(s.has_hours))
-        ("mainColor", s.main.text()), ("textColor", s.text.text()), ("sound", s.sound.key()), ("volume", percent(s.volume))
-        ("backdrop", flag(s.backdrop)), ("backdropOpacity", percent(s.opacity))
+        ("mainColor", s.main.text()), ("textColor", s.text.text()), ("sound", s.sound.key()), ("volume", hundredths(s.volume))
+        ("backdrop", flag(s.backdrop)), ("backdropOpacity", hundredths(s.opacity))
     ]
     for i in 0..DAYS.len() { out.push((DAYS[i].clone(), s.week[i].text())) }
     out
@@ -155,7 +155,7 @@ priv fn flag(on: bool) -> str { if on { "1" } else { "0" } }
 
 priv fn seconds(time: i64) -> str { "${time / SECOND}" }
 
-priv fn percent(part: f64) -> str { "${(part * 100.0).round().to_u64()}" }
+priv fn hundredths(part: f64) -> str { "${(part * 100.0).round().to_u64()}" }
 
 priv fn time(text: str, least: i64) -> Option<i64> {
     let n = std.num.parse_i64(text) ?? -1

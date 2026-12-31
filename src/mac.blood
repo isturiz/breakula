@@ -1,0 +1,437 @@
+/// The parts of macOS that Breakula calls.
+namespace breakula
+
+/// Something of Objective-C or Core Foundation. Whoever creates one releases it. The rest belongs to macOS, and lives at least until the pool of the current turn is emptied.
+@derive(Copy, Eq) @repr(transparent)
+pub struct Obj { priv raw: u64 }
+
+@derive(Copy) @repr(transparent)
+pub struct Pool { priv raw: u64 }
+
+@derive(Copy) @repr(transparent)
+pub struct Selector { priv raw: u64 }
+
+/// `struct tm` of C.
+@derive(Copy) @repr(C)
+priv struct Calendar { second: i32, minute: i32, hour: i32, day: i32, month: i32, year: i32, weekday: i32, yearday: i32, summer: i32, pad: i32, offset: i64, zone: u64 }
+
+@target(os: "macos")
+pub extern service Mac {
+    fn pool_push() -> Pool = "objc_autoreleasePoolPush"
+    fn pool_pop(p: Pool) = "objc_autoreleasePoolPop"
+    fn release_cf(o: Obj) = "CFRelease"
+    @objc("alloc") fn alloc(cls: Obj) -> Obj
+    @objc("new") fn make(cls: Obj) -> Obj
+    @objc("retain") fn retain(o: Obj) -> Obj
+    @objc("release") fn release(o: Obj)
+
+    // Classes of our own
+    @objc_class("NSObject") fn object_class() -> Obj
+    fn new_class(parent: Obj, name: std.ffi.CStr, extra: u64) -> Option<Obj> = "objc_allocateClassPair"
+    fn finish_class(cls: Obj) = "objc_registerClassPair"
+    fn selector(name: std.ffi.CStr) -> Selector = "sel_registerName"
+    fn add_answer(cls: Obj, s: Selector, f: std.ffi.CFn<fn(Obj, Selector) -> bool>, types: std.ffi.CStr) -> bool = "class_addMethod"
+    fn add_answer_to(cls: Obj, s: Selector, f: std.ffi.CFn<fn(Obj, Selector, Obj) -> bool>, types: std.ffi.CStr) -> bool = "class_addMethod"
+    fn add_action(cls: Obj, s: Selector, f: std.ffi.CFn<fn(Obj, Selector, Obj) -> ()>, types: std.ffi.CStr) -> bool = "class_addMethod"
+    fn add_reopen(cls: Obj, s: Selector, f: std.ffi.CFn<fn(Obj, Selector, Obj, bool) -> bool>, types: std.ffi.CStr) -> bool = "class_addMethod"
+    @c_symbol("breakula_yes") fn yes() -> std.ffi.CFn<fn(Obj, Selector) -> bool>
+    @c_symbol("breakula_yes_to") fn yes_to() -> std.ffi.CFn<fn(Obj, Selector, Obj) -> bool>
+    @c_symbol("breakula_chosen") fn chosen() -> std.ffi.CFn<fn(Obj, Selector, Obj) -> ()>
+    @c_symbol("breakula_heard") fn heard() -> std.ffi.CFn<fn(Obj, Selector, Obj) -> ()>
+    @c_symbol("breakula_reopened") fn reopened() -> std.ffi.CFn<fn(Obj, Selector, Obj, bool) -> bool>
+
+    // App and events
+    @objc_class("NSApplication") fn app_class() -> Obj
+    @objc("sharedApplication") fn shared_app(cls: Obj) -> Obj
+    @objc("setActivationPolicy:") fn set_policy(app: Obj, policy: i64) -> bool
+    @objc("setDelegate:") fn set_delegate(o: Obj, to: Obj)
+    @objc("finishLaunching") fn finish_launching(app: Obj)
+    @objc("activateIgnoringOtherApps:") fn activate(app: Obj, always: bool)
+    @objc("isActive") fn is_active(app: Obj) -> bool
+    @objc("nextEventMatchingMask:untilDate:inMode:dequeue:") fn next_event(app: Obj, mask: u64, until: Obj, mode: Obj, take: bool) -> Option<Obj>
+    @objc("sendEvent:") fn send(app: Obj, event: Obj)
+    @objc("postEvent:atStart:") fn post(app: Obj, event: Obj, first: bool)
+    @objc_class("NSEvent") fn event_class() -> Obj
+    @objc("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:")
+    fn own_event(cls: Obj, kind: u64, move at: Point, flags: u64, time: f64, window: i64, context: Option<Obj>, subtype: i16, a: i64, b: i64) -> Obj
+    @objc("type") fn kind(e: Obj) -> u64
+    @objc("subtype") fn subtype(e: Obj) -> i16
+    @objc("data1") fn data1(e: Obj) -> i64
+    @objc("window") fn window_of(e: Obj) -> Option<Obj>
+    @objc("keyCode") fn key_code(e: Obj) -> u16
+    @objc("mouseLocation") fn mouse(cls: Obj) -> Point
+    fn beep() = "NSBeep"
+
+    // What others say
+    @objc_class("NSNotificationCenter") fn center_class() -> Obj
+    @objc("defaultCenter") fn default_center(cls: Obj) -> Obj
+    @objc_class("NSDistributedNotificationCenter") fn far_center_class() -> Obj
+    @objc_class("NSWorkspace") fn workspace_class() -> Obj
+    @objc("sharedWorkspace") fn workspace(cls: Obj) -> Obj
+    @objc("notificationCenter") fn center_of(workspace: Obj) -> Obj
+    @objc("addObserver:selector:name:object:") fn observe(center: Obj, who: Obj, what: Selector, name: Obj, about: Option<Obj>)
+    @objc("name") fn name(o: Obj) -> Obj
+
+    // Time, and whether somebody is here
+    fn clock(id: u32) -> u64 = "clock_gettime_nsec_np"
+    fn unix_time(out: u64) -> i64 = "time"
+    fn read_zone() = "tzset"
+    fn calendar(mut time: i64, mut out: Calendar) -> u64 = "localtime_r"
+    fn since_input(state: i32, kind: u32) -> f64 = "CGEventSourceSecondsSinceLastEventType"
+    fn session() -> Option<Obj> = "CGSessionCopyCurrentDictionary"
+    @objc_class("NSDate") fn date_class() -> Obj
+    @objc("dateWithTimeIntervalSinceNow:") fn later(cls: Obj, seconds: f64) -> Obj
+    @objc("dateWithTimeIntervalSinceReferenceDate:") fn date_at(cls: Obj, seconds: f64) -> Obj
+    @objc("timeIntervalSinceReferenceDate") fn seconds_of(date: Obj) -> f64
+
+    // Lists and values
+    @objc("count") fn count(list: Obj) -> u64
+    @objc("objectAtIndex:") fn at(list: Obj, i: u64) -> Obj
+    @objc("objectForKey:") fn get(d: Obj, key: Obj) -> Option<Obj>
+    @objc("boolValue") fn truth(n: Obj) -> bool
+    @objc_class("NSArray") fn array_class() -> Obj
+    @objc("arrayWithObject:") fn array_with(cls: Obj, item: Obj) -> Obj
+    @objc_class("NSMutableDictionary") fn dictionary_class() -> Obj
+    @objc("dictionary") fn dictionary(cls: Obj) -> Obj
+    @objc("setObject:forKey:") fn put(d: Obj, value: Obj, key: Obj)
+    @objc_class("NSString") fn string_class() -> Obj
+    @objc("stringWithUTF8String:") fn string(cls: Obj, text: std.ffi.CStr) -> Obj
+    @objc("UTF8String") fn utf8(s: Obj) -> Option<str>
+    @objc_class("NSLocale") fn locale_class() -> Obj
+    @objc("preferredLanguages") fn languages(cls: Obj) -> Obj
+    @objc("localeWithLocaleIdentifier:") fn locale(cls: Obj, id: Obj) -> Obj
+    @objc_class("NSTimeZone") fn zone_class() -> Obj
+    @objc("timeZoneForSecondsFromGMT:") fn zone(cls: Obj, seconds: i64) -> Obj
+    @objc_class("NSBundle") fn bundle_class() -> Obj
+    @objc("mainBundle") fn main_bundle(cls: Obj) -> Obj
+    @objc("bundleIdentifier") fn bundle_id(b: Obj) -> Option<Obj>
+    @objc("bundlePath") fn bundle_path(b: Obj) -> Obj
+    @objc_class("NSUserDefaults") fn defaults_class() -> Obj
+    @objc("standardUserDefaults") fn standard_defaults(cls: Obj) -> Obj
+    @objc("stringForKey:") fn setting(d: Obj, key: Obj) -> Option<Obj>
+    @objc_class("NSData") fn data_class() -> Obj
+    @objc("dataWithBytes:length:") fn data_of(cls: Obj, @ptr bytes: [u8], n: u64) -> Obj
+    @objc("writeToFile:atomically:") fn write_data(d: Obj, path: Obj, whole: bool) -> bool
+
+    // Screens
+    @objc_class("NSScreen") fn screen_class() -> Obj
+    @objc("screens") fn screens(cls: Obj) -> Obj
+    @objc("visibleFrame") fn free_frame(s: Obj) -> Rect
+    @objc("frame") fn frame(o: Obj) -> Rect
+    @objc("backingScaleFactor") fn scale(s: Obj) -> f64
+
+    // Windows
+    @objc_class("NSPanel") fn panel_class() -> Obj
+    @objc_class("NSWindow") fn window_class() -> Obj
+    @objc("initWithContentRect:styleMask:backing:defer:") fn init_window(w: Obj, move area: Rect, style: u64, backing: u64, later: bool) -> Obj
+    @objc("setLevel:") fn set_level(w: Obj, level: i64)
+    @objc("setCollectionBehavior:") fn set_behavior(w: Obj, flags: u64)
+    @objc("setReleasedWhenClosed:") fn set_released(w: Obj, on: bool)
+    @objc("setAnimationBehavior:") fn set_animation(w: Obj, kind: i64)
+    @objc("setOpaque:") fn set_opaque(w: Obj, on: bool)
+    @objc("setHasShadow:") fn set_has_shadow(w: Obj, on: bool)
+    @objc("setHidesOnDeactivate:") fn set_hides(w: Obj, on: bool)
+    @objc("setBecomesKeyOnlyIfNeeded:") fn set_shy(w: Obj, on: bool)
+    @objc("setAlphaValue:") fn set_alpha(o: Obj, alpha: f64)
+    @objc("animator") fn animator(o: Obj) -> Obj
+    @objc("contentView") fn content(w: Obj) -> Obj
+    @objc("setContentView:") fn set_content(w: Obj, view: Obj)
+    @objc("makeKeyAndOrderFront:") fn show(w: Obj, sender: Option<Obj>)
+    @objc("orderFrontRegardless") fn show_quietly(w: Obj)
+    @objc("orderOut:") fn hide(w: Obj, sender: Option<Obj>)
+    @objc("isVisible") fn is_shown(w: Obj) -> bool
+    @objc("setTitle:") fn set_title(o: Obj, title: Obj)
+    @objc("center") fn center(w: Obj)
+    @objc("makeFirstResponder:") fn focus(w: Obj, view: Option<Obj>) -> bool
+
+    // Views and layers
+    @objc_class("NSView") fn view_class() -> Obj
+    @objc("initWithFrame:") fn init_view(v: Obj, move f: Rect) -> Obj
+    @objc("setFrame:") fn set_frame(o: Obj, move f: Rect)
+    @objc("setFrameSize:") fn set_size(v: Obj, move s: Size)
+    @objc("bounds") fn bounds(o: Obj) -> Rect
+    @objc("addSubview:") fn add_view(v: Obj, below: Obj)
+    @objc("scrollPoint:") fn scroll_to(v: Obj, move at: Point)
+    @objc("setWantsLayer:") fn use_layers(v: Obj, on: bool)
+    @objc("layer") fn layer(v: Obj) -> Obj
+    @objc_class("CALayer") fn layer_class() -> Obj
+    @objc("addSublayer:") fn add_layer(l: Obj, below: Obj)
+    @objc("setCornerRadius:") fn set_corners(l: Obj, by: f64)
+    @objc("setBackgroundColor:") fn set_fill(l: Obj, color: Obj)
+    @objc("setBorderColor:") fn set_border(l: Obj, color: Obj)
+    @objc("setBorderWidth:") fn set_border_width(l: Obj, w: f64)
+    @objc("setAnchorPoint:") fn set_anchor(l: Obj, move at: Point)
+    @objc_class("CATransaction") fn transaction() -> Obj
+    @objc("begin") fn begin(cls: Obj)
+    @objc("commit") fn commit(cls: Obj)
+    @objc("setDisableActions:") fn without_animation(cls: Obj, on: bool)
+    @objc_class("CABasicAnimation") fn animation_class() -> Obj
+    @objc("animationWithKeyPath:") fn animation(cls: Obj, what: Obj) -> Obj
+    @objc("setFromValue:") fn set_from(a: Obj, value: Obj)
+    @objc("setToValue:") fn set_to(a: Obj, value: Obj)
+    @objc("setDuration:") fn set_duration(a: Obj, seconds: f64)
+    @objc("addAnimation:forKey:") fn animate(l: Obj, a: Obj, name: Obj)
+    @objc_class("NSNumber") fn number_class() -> Obj
+    @objc("numberWithDouble:") fn number(cls: Obj, n: f64) -> Obj
+
+    // Colors, fonts and text with a look
+    fn srgb(r: f64, g: f64, b: f64, a: f64) -> Obj = "CGColorCreateSRGB"
+    @objc_class("NSColor") fn color_class() -> Obj
+    @objc("colorWithSRGBRed:green:blue:alpha:") fn color(cls: Obj, r: f64, g: f64, b: f64, a: f64) -> Obj
+    @objc("clearColor") fn no_color(cls: Obj) -> Obj
+    @objc("secondaryLabelColor") fn quiet_color(cls: Obj) -> Obj
+    @objc("separatorColor") fn edge_color(cls: Obj) -> Obj
+    @objc("controlBackgroundColor") fn paper_color(cls: Obj) -> Obj
+    @objc_class("NSColorSpace") fn space_class() -> Obj
+    @objc("sRGBColorSpace") fn srgb_space(cls: Obj) -> Obj
+    @objc("colorUsingColorSpace:") fn color_in(c: Obj, space: Obj) -> Option<Obj>
+    @objc("redComponent") fn red(c: Obj) -> f64
+    @objc("greenComponent") fn green(c: Obj) -> f64
+    @objc("blueComponent") fn blue(c: Obj) -> f64
+    @objc_class("NSFont") fn font_class() -> Obj
+    @objc("systemFontOfSize:weight:") fn font(cls: Obj, size: f64, weight: f64) -> Obj
+    @objc("monospacedDigitSystemFontOfSize:weight:") fn digits_font(cls: Obj, size: f64, weight: f64) -> Obj
+    @c_symbol("NSFontAttributeName") fn font_key() -> std.ffi.Ptr<Obj>
+    @c_symbol("NSForegroundColorAttributeName") fn color_key() -> std.ffi.Ptr<Obj>
+    @c_symbol("NSParagraphStyleAttributeName") fn paragraph_key() -> std.ffi.Ptr<Obj>
+    @objc_class("NSMutableParagraphStyle") fn paragraph_class() -> Obj
+    @objc("setLineSpacing:") fn set_line_space(p: Obj, by: f64)
+    @objc("setAttributedStringValue:") fn set_styled_text(o: Obj, text: Obj)
+    @objc_class("NSAttributedString") fn styled_class() -> Obj
+    @objc("initWithString:attributes:") fn init_styled(s: Obj, text: Obj, how: Obj) -> Obj
+    @objc("sizeWithAttributes:") fn text_size(s: Obj, how: Obj) -> Size
+
+    // Controls
+    @objc_class("NSTextField") fn label_class() -> Obj
+    @objc("labelWithString:") fn label(cls: Obj, text: Obj) -> Obj
+    @objc("wrappingLabelWithString:") fn long_label(cls: Obj, text: Obj) -> Obj
+    @objc("textFieldWithString:") fn text_field(cls: Obj, text: Obj) -> Obj
+    @objc("setSelectable:") fn set_selectable(o: Obj, on: bool)
+    @objc("setPreferredMaxLayoutWidth:") fn set_most_width(o: Obj, w: f64)
+    @objc("intrinsicContentSize") fn natural_size(o: Obj) -> Size
+    @objc("setStringValue:") fn set_text(o: Obj, text: Obj)
+    @objc("stringValue") fn text(o: Obj) -> Obj
+    @objc("setFont:") fn set_font(o: Obj, font: Obj)
+    @objc("setTextColor:") fn set_text_color(o: Obj, color: Obj)
+    @objc("setAlignment:") fn set_alignment(o: Obj, how: i64)
+    @objc("setEnabled:") fn set_enabled(o: Obj, on: bool)
+    @objc("setTarget:") fn set_target(o: Obj, to: Obj)
+    @objc("setAction:") fn set_action(o: Obj, action: Selector)
+    @objc("setTag:") fn set_tag(o: Obj, tag: i64)
+    @objc("tag") fn tag(o: Obj) -> i64
+    @objc("setState:") fn set_state(o: Obj, on: i64)
+    @objc("state") fn state(o: Obj) -> i64
+    @objc("sizeToFit") fn fit(o: Obj)
+    @objc("setToolTip:") fn set_tip(o: Obj, text: Obj)
+    @objc("setAccessibilityLabel:") fn set_spoken(o: Obj, text: Obj)
+    @objc_class("NSButton") fn button_class() -> Obj
+    @objc("buttonWithTitle:target:action:") fn button(cls: Obj, title: Obj, to: Obj, action: Selector) -> Obj
+    @objc("buttonWithImage:target:action:") fn image_button(cls: Obj, image: Obj, to: Obj, action: Selector) -> Obj
+    @objc("checkboxWithTitle:target:action:") fn checkbox(cls: Obj, title: Obj, to: Obj, action: Selector) -> Obj
+    @objc("setBordered:") fn set_bordered(o: Obj, on: bool)
+    @objc("setAttributedTitle:") fn set_styled_title(o: Obj, title: Obj)
+    @objc_class("NSSwitch") fn switch_class() -> Obj
+    @objc_class("NSPopUpButton") fn choice_class() -> Obj
+    @objc("addItemWithTitle:") fn add_choice(o: Obj, title: Obj)
+    @objc("selectItemAtIndex:") fn choose(o: Obj, i: i64)
+    @objc("indexOfSelectedItem") fn choice(o: Obj) -> i64
+    @objc_class("NSDatePicker") fn picker_class() -> Obj
+    @objc("setDatePickerStyle:") fn set_picker_style(o: Obj, style: u64)
+    @objc("setDatePickerElements:") fn set_picker_parts(o: Obj, parts: u64)
+    @objc("setLocale:") fn set_locale(o: Obj, locale: Obj)
+    @objc("setTimeZone:") fn set_zone(o: Obj, zone: Obj)
+    @objc("setDateValue:") fn set_date(o: Obj, date: Obj)
+    @objc("dateValue") fn date(o: Obj) -> Obj
+    @objc("setMinDate:") fn set_first_date(o: Obj, date: Obj)
+    @objc_class("NSColorWell") fn well_class() -> Obj
+    @objc("setColor:") fn set_color(o: Obj, color: Obj)
+    @objc("color") fn chosen_color(o: Obj) -> Obj
+    @objc_class("NSSlider") fn slider_class() -> Obj
+    @objc("sliderWithValue:minValue:maxValue:target:action:") fn slider(cls: Obj, value: f64, least: f64, most: f64, to: Obj, action: Selector) -> Obj
+    @objc("doubleValue") fn real(o: Obj) -> f64
+    @objc_class("NSSegmentedControl") fn tabs_class() -> Obj
+    @objc("setSegmentCount:") fn set_tab_count(o: Obj, n: i64)
+    @objc("setLabel:forSegment:") fn set_tab(o: Obj, text: Obj, i: i64)
+    @objc("setSegmentDistribution:") fn set_tab_widths(o: Obj, how: i64)
+    @objc("setSelectedSegment:") fn select_tab(o: Obj, i: i64)
+    @objc("selectedSegment") fn tab(o: Obj) -> i64
+    @objc("setControlSize:") fn set_control_size(o: Obj, size: u64)
+    @objc_class("NSBox") fn box_class() -> Obj
+    @objc("setBoxType:") fn set_box_kind(o: Obj, kind: u64)
+    @objc("setFillColor:") fn set_box_fill(o: Obj, color: Obj)
+    @objc("setTitlePosition:") fn set_title_place(o: Obj, place: u64)
+    @objc_class("NSScrollView") fn scroller_class() -> Obj
+    @objc("setDocumentView:") fn set_document(o: Obj, view: Obj)
+    @objc("documentView") fn document(o: Obj) -> Obj
+    @objc("setHasVerticalScroller:") fn set_scrolls(o: Obj, on: bool)
+    @objc("setDrawsBackground:") fn set_draws(o: Obj, on: bool)
+    @objc("setBorderType:") fn set_border_kind(o: Obj, kind: u64)
+    @objc_class("NSTextView") fn editor_class() -> Obj
+    @objc("scrollableTextView") fn editor(cls: Obj) -> Obj
+    @objc("setRichText:") fn set_rich(o: Obj, on: bool)
+    @objc("setTextContainerInset:") fn set_inset(o: Obj, move by: Size)
+    @objc("setString:") fn set_string(o: Obj, text: Obj)
+    @objc("string") fn typed(o: Obj) -> Obj
+    @objc("setAllowsUndo:") fn set_undo(o: Obj, on: bool)
+
+    // Menu bar
+    @objc_class("NSStatusBar") fn bar_class() -> Obj
+    @objc("systemStatusBar") fn system_bar(cls: Obj) -> Obj
+    @objc("statusItemWithLength:") fn new_item(bar: Obj, length: f64) -> Obj
+    @objc("setAutosaveName:") fn set_item_name(item: Obj, name: Obj)
+    @objc("button") fn item_button(item: Obj) -> Option<Obj>
+    @objc("setAppearsDisabled:") fn set_dim(button: Obj, on: bool)
+    @objc("sendActionOn:") fn act_on(o: Obj, events: u64) -> i64
+    @objc("performClick:") fn click(o: Obj, sender: Option<Obj>)
+    @objc_class("NSMenu") fn menu_class() -> Obj
+    @objc_class("NSMenuItem") fn line_class() -> Obj
+    @objc("initWithTitle:action:keyEquivalent:") fn init_line(l: Obj, title: Obj, action: Option<Selector>, key: Obj) -> Obj
+    @objc("separatorItem") fn separator(cls: Obj) -> Obj
+    @objc("addItem:") fn add_line(m: Obj, l: Obj)
+    @objc("setMenu:") fn set_menu(item: Obj, m: Option<Obj>)
+    @objc("setSubmenu:") fn set_submenu(l: Obj, m: Obj)
+    @objc("setMainMenu:") fn set_main_menu(app: Obj, m: Obj)
+    @objc("orderFrontStandardAboutPanelWithOptions:") fn show_about(app: Obj, how: Obj)
+
+    // Pictures
+    @objc_class("NSImage") fn image_class() -> Obj
+    @objc("imageWithSystemSymbolName:accessibilityDescription:") fn symbol(cls: Obj, name: Obj, says: Option<Obj>) -> Option<Obj>
+    @objc("initWithCGImage:size:") fn image_from(i: Obj, picture: Obj, move size: Size) -> Obj
+    @objc("setTemplate:") fn set_template(i: Obj, on: bool)
+    @objc("setImage:") fn set_image(b: Obj, i: Obj)
+    @c_symbol("kCGColorSpaceSRGB") fn srgb_name() -> std.ffi.Ptr<Obj>
+    fn named_space(name: Obj) -> Obj = "CGColorSpaceCreateWithName"
+    fn bitmap(data: u64, w: u64, h: u64, bits: u64, row: u64, space: Obj, info: u32) -> Option<Obj> = "CGBitmapContextCreate"
+    fn picture_of(c: Obj) -> Option<Obj> = "CGBitmapContextCreateImage"
+    fn keep_state(c: Obj) = "CGContextSaveGState"
+    fn restore_state(c: Obj) = "CGContextRestoreGState"
+    fn shift(c: Obj, x: f64, y: f64) = "CGContextTranslateCTM"
+    fn stretch(c: Obj, x: f64, y: f64) = "CGContextScaleCTM"
+    fn fill_color(c: Obj, color: Obj) = "CGContextSetFillColorWithColor"
+    fn fill_rect(c: Obj, move r: Rect) = "CGContextFillRect"
+    fn fill_oval(c: Obj, move r: Rect) = "CGContextFillEllipseInRect"
+    fn start_at(c: Obj, x: f64, y: f64) = "CGContextMoveToPoint"
+    fn line_to(c: Obj, x: f64, y: f64) = "CGContextAddLineToPoint"
+    fn curve_to(c: Obj, ax: f64, ay: f64, bx: f64, by: f64, x: f64, y: f64) = "CGContextAddCurveToPoint"
+    fn close_path(c: Obj) = "CGContextClosePath"
+    fn fill_path(c: Obj) = "CGContextFillPath"
+    fn line_color(c: Obj, color: Obj) = "CGContextSetStrokeColorWithColor"
+    fn line_width(c: Obj, w: f64) = "CGContextSetLineWidth"
+    fn round_ends(c: Obj, how: i32) = "CGContextSetLineCap"
+    fn line_path(c: Obj) = "CGContextStrokePath"
+    fn clip_path(c: Obj) = "CGContextClip"
+    fn round_rect(move r: Rect, rx: f64, ry: f64, turn: u64) -> Obj = "CGPathCreateWithRoundedRect"
+    fn add_path(c: Obj, p: Obj) = "CGContextAddPath"
+    fn blend(c: Obj, how: i32) = "CGContextSetBlendMode"
+    @objc_class("NSMutableData") fn mutable_data_class() -> Obj
+    @objc("data") fn no_data(cls: Obj) -> Obj
+    fn image_writer(into: Obj, kind: Obj, count: u64, options: u64) -> Option<Obj> = "CGImageDestinationCreateWithData"
+    fn add_image(w: Obj, i: Obj, options: u64) = "CGImageDestinationAddImage"
+    fn finish_image(w: Obj) -> bool = "CGImageDestinationFinalize"
+
+    // Sounds
+    @objc_class("NSSound") fn sound_class() -> Obj
+    @objc("initWithData:") fn init_sound(s: Obj, data: Obj) -> Option<Obj>
+    @objc("setVolume:") fn set_volume(s: Obj, volume: f32)
+    @objc("play") fn play(s: Obj) -> bool
+    @objc("stop") fn stop(s: Obj) -> bool
+
+    // Opening at login
+    @objc_class("SMAppService") fn login_class() -> Obj
+    @objc("mainAppService") fn login_item(cls: Obj) -> Obj
+    @objc("status") fn login_status(o: Obj) -> i64
+    @objc("registerAndReturnError:") fn open_at_login(o: Obj, error: u64) -> bool
+    @objc("unregisterAndReturnError:") fn stay_closed(o: Obj, error: u64) -> bool
+    @objc("openSystemSettingsLoginItems") fn show_login_settings(cls: Obj)
+
+    // Notifications
+    @objc_class("UNUserNotificationCenter") fn notices_class() -> Obj
+    @objc("currentNotificationCenter") fn notices(cls: Obj) -> Obj
+    @objc_block("once") fn on_allowed(f: (bool, Option<Obj>) -> ()) -> objc.OnceBlock<fn(bool, Option<Obj>) -> ()>
+    @objc("requestAuthorizationWithOptions:completionHandler:")
+    fn ask_to_notify(c: Obj, options: u64, done: objc.OnceBlock<fn(bool, Option<Obj>) -> ()>)
+    @objc_class("UNMutableNotificationContent") fn notice_class() -> Obj
+    @objc("setBody:") fn set_body(n: Obj, text: Obj)
+    @objc_class("UNNotificationRequest") fn request_class() -> Obj
+    @objc("requestWithIdentifier:content:trigger:") fn request(cls: Obj, id: Obj, content: Obj, trigger: u64) -> Obj
+    @objc("addNotificationRequest:withCompletionHandler:") fn notify(c: Obj, r: Obj, done: u64)
+}
+
+/// Text for macOS. With a NUL in it, it's empty.
+pub fn ns(text: str) -> Obj needs { Mac } {
+    provide { std.mem.Arena } { Mac.string(Mac.string_class(), std.ffi.CStr.from_str(text) ?? c"") }
+}
+
+/// Text from macOS.
+pub fn text_of(s: Obj) -> str needs { Mac } {
+    match Mac.utf8(s) {
+        .Some(t) => t.clone()
+        .None => ""
+    }
+}
+
+pub fn app() -> Obj needs { Mac } { Mac.shared_app(Mac.app_class()) }
+
+/// Whether macOS speaks Spanish. If not, Breakula speaks English.
+pub fn in_spanish() -> bool needs { Mac } {
+    let list = Mac.languages(Mac.locale_class())
+    Mac.count(list) > 0 && text_of(Mac.at(list, 0)).starts_with("es")
+}
+
+/// Milliseconds of a clock that goes on while the Mac sleeps.
+pub fn clock_now() -> i64 needs { Mac } { (Mac.clock(4) / 1_000_000).to_i64() }
+
+/// Milliseconds of one that stops while it sleeps.
+pub fn clock_awake() -> i64 needs { Mac } { (Mac.clock(8) / 1_000_000).to_i64() }
+
+pub fn unix_now() -> i64 needs { Mac } { Mac.unix_time(0) }
+
+/// Milliseconds since the last key or movement of the mouse.
+pub fn idle_time() -> i64 needs { Mac } { (std.num.max(Mac.since_input(0, std.u32.MAX), 0.0) * 1000.0).to_i64() }
+
+/// The time of the week here.
+pub fn local_time() -> Local needs { Mac } {
+    Mac.read_zone()
+    let c = Calendar { second: 0, minute: 0, hour: 0, day: 0, month: 0, year: 0, weekday: 1, yearday: 0, summer: 0, pad: 0, offset: 0, zone: 0 }
+    let time = unix_now()
+    let _ = Mac.calendar(mut time, mut c)
+    // For C the week begins on Sunday.
+    Local { day: (c.weekday.to_i64() + 6) % 7, second: c.hour.to_i64() * 3600 + c.minute.to_i64() * 60 + std.num.min(c.second.to_i64(), 59) }
+}
+
+/// Whether the screen is locked, or shows somebody else's session.
+pub fn is_locked() -> bool needs { Mac } {
+    let .Some(d) = Mac.session() else { return false }
+    defer Mac.release_cf(d)
+    if Mac.get(d, ns("CGSSessionScreenIsLocked")) is .Some(on) && Mac.truth(on) { return true }
+    if Mac.get(d, ns("kCGSSessionOnConsoleKey")) is .Some(on) { !Mac.truth(on) } else { false }
+}
+
+/// Where this app keeps its settings.
+pub fn own_store() -> Obj needs { Mac } { Mac.standard_defaults(Mac.defaults_class()) }
+
+pub fn Settings.load(store: Obj, spanish: bool) -> Settings needs { Mac } {
+    let s = Settings.first(spanish)
+    let names = [name.clone() for (name, _) in s.pairs()]
+    for name in names { if Mac.setting(store, ns(name)) is .Some(value) { s.take(name, text_of(value)) } }
+    s
+}
+
+pub fn Settings.save(s: Settings, store: Obj) needs { Mac } { for (name, value) in s.pairs() { Mac.put(store, ns(value), ns(name)) } }
+
+pub fn opens_at_login() -> bool needs { Mac } { Mac.login_status(Mac.login_item(Mac.login_class())) == 1 }
+
+/// Changes whether macOS opens Breakula at login, and says whether it could.
+pub fn open_at_login(on: bool) -> bool needs { Mac } {
+    let item = Mac.login_item(Mac.login_class())
+    if !on { return Mac.stay_closed(item, 0) }
+    let _ = Mac.open_at_login(item, 0)
+    // 2 waits for the user to allow it there.
+    if Mac.login_status(item) == 2 { Mac.show_login_settings(Mac.login_class()) }
+    Mac.login_status(item) == 1
+}
+
+/// Whether this runs as an app where apps belong. A build that is being tried doesn't change what opens at login.
+pub fn is_installed() -> bool needs { Mac } { text_of(Mac.bundle_path(Mac.main_bundle(Mac.bundle_class()))).contains("/Applications/") && has_bundle() }
+
+pub fn has_bundle() -> bool needs { Mac } { Mac.bundle_id(Mac.main_bundle(Mac.bundle_class())).is_some() }

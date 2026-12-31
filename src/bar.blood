@@ -1,0 +1,76 @@
+/// The bar that asks whether to begin a break, at the top of the screen with the pointer. It never takes the keys.
+namespace breakula
+
+pub struct Bar {
+    pub window: Obj
+    priv title: Obj
+}
+
+priv const BAR_HEIGHT: f64 = 76.0
+priv const BAR_PAD: f64 = 24.0
+priv const BAR_GAP: f64 = 10.0
+/// With what macOS shows in the menu bar.
+priv const BAR_LEVEL: i64 = 25
+
+/// What the bar shows below its title.
+pub fn late_text(t: Timer, now: i64, kit: Kit) -> Option<str> {
+    if !t.late { return .None }
+    let time = in_words(now - t.rested, kit.spanish)
+    .Some(kit.say("$time since your last break", "$time desde tu última pausa"))
+}
+
+pub fn bar_title(countdown: Option<i64>, kit: Kit) -> str {
+    let .Some(left) = countdown else { return kit.say("Start your break when ready…", "Empieza la pausa cuando quieras…") }
+    let n = (left + SECOND - 1) / SECOND
+    kit.say("Your break starts in $n s", "La pausa empieza en $n s")
+}
+
+/// The bar for a break, not shown yet.
+pub fn Bar.ask(kit: Kit, screen: Rect, s: Settings, t: Timer, now: i64) -> Bar needs { Mac, std.Unsafe } {
+    let commands: Vec<(Command, str)> = [(.StartNow, kit.say("Start", "Empezar"))]
+    if t.can_snooze(s) { commands.push((.Snooze, kit.say("Snooze", "Posponer"))) }
+    if s.skips { commands.push((.Skip, kit.say("Skip", "Saltar"))) }
+    Bar.open(kit, screen, s, bar_title(t.countdown(now), kit), late_text(t, now, kit), commands)
+}
+
+/// A bar that only says something.
+pub fn Bar.tell(kit: Kit, screen: Rect, s: Settings, title: str, more: str) -> Bar needs { Mac, std.Unsafe } { Bar.open(kit, screen, s, title, if more.trim().is_empty() { .None } else { .Some(more.replace("\n", " ")) }, []) }
+
+priv fn Bar.open(kit: Kit, screen: Rect, s: Settings, title: str, more: Option<str>, commands: Vec<(Command, str)>) -> Bar needs { Mac, std.Unsafe } {
+    let ink = Ink { size: 17.0, weight: 0.3, color: s.text }
+    let label = counter(title, ink)
+    let size = Mac.natural_size(label)
+    // With exactly its natural width, macOS cuts the last letter.
+    let wide = size.w.ceil() + 4.0
+    // Room for the other title, so that the bar doesn't change its size.
+    if !commands.is_empty() { wide = std.num.max(wide, Mac.natural_size(counter(bar_title(.Some(COUNTDOWN), kit), ink)).w.ceil() + 4.0) }
+    // A title of the user can be long.
+    wide = std.num.min(wide, 560.0)
+    let below: Option<(Obj, Size)> = if more is .Some(text) { .Some(words(text, Ink { size: 12.0, weight: 0.0, color: s.text, alpha: 0.85 }, 560.0)) } else { .None }
+    if below is .Some(b) { wide = std.num.max(wide, b.1.w) }
+    let buttons = [kit.edged(name, c, s.text) for (c, name) in commands]
+    let width = BAR_PAD + wide + BAR_PAD
+    for b in buttons { width += b.1 + BAR_GAP }
+    if !buttons.is_empty() { width += BAR_PAD - BAR_GAP }
+
+    let window = kit.window(Rect { x: (screen.x + (screen.w - width) / 2.0).round(), y: screen.bottom() - 12.0 - BAR_HEIGHT, w: width, h: BAR_HEIGHT }, BAR_LEVEL)
+    Mac.set_shy(window, true)
+    Mac.set_has_shadow(window, true)
+    let root = Mac.content(window)
+    paint(Mac.layer(root), s.main, 1.0)
+    Mac.set_corners(Mac.layer(root), 14.0)
+    let line = if below is .Some(b) { b.1.h + 3.0 } else { 0.0 }
+    let top = ((BAR_HEIGHT - size.h - line) / 2.0).round()
+    let _ = put_in(root, label, Rect { x: BAR_PAD, y: top, w: wide, h: size.h })
+    if below is .Some(b) { let _ = put_in(root, b.0, Rect { x: BAR_PAD, y: top + size.h + 3.0, w: wide, h: b.1.h }) }
+    let x = BAR_PAD + wide + BAR_PAD
+    for b in buttons {
+        let _ = put_in(root, b.0, Rect { x, y: (BAR_HEIGHT - BUTTON_HEIGHT) / 2.0, w: b.1, h: BUTTON_HEIGHT })
+        x += b.1 + BAR_GAP
+    }
+    Bar { window, title: label }
+}
+
+pub fn Bar.count(b: Bar, countdown: Option<i64>, kit: Kit) needs { Mac } { Mac.set_text(b.title, ns(bar_title(countdown, kit))) }
+
+pub fn Bar.close(b: Bar) needs { Mac } { close(b.window) }

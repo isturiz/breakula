@@ -220,6 +220,9 @@ pub fn Timer.lock(mut t: Timer, now: i64) { if t.locked.is_none() { t.locked = .
 
 pub fn Timer.unlock(mut t: Timer) { t.locked = .None }
 
+/// How long the screen has been locked, or 0 when it isn't.
+pub fn Timer.locked_for(t: Timer, now: i64) -> i64 { if t.locked is .Some(since) { now - since } else { 0 } }
+
 pub fn Timer.status(t: Timer, m: Moment) -> Status {
     match t.phase {
         .Resting { until, .. } => .Resting { left: std.num.max(until - m.now, 0) }

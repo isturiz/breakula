@@ -1,0 +1,407 @@
+/// The app in the menu bar, and its loop.
+namespace breakula
+
+priv const KEY_DOWN: u64 = 10
+priv const RETURN: u16 = 36
+priv const ENTER: u16 = 76
+priv const ESCAPE: u16 = 53
+priv const SPACE: u16 = 49
+/// Keys end a break only after this long, so that what is being typed when it begins doesn't.
+priv const TYPING: i64 = 1_500
+/// How long the bar stays when it only says something.
+priv const TOLD: i64 = 8_000
+
+/// All that the app remembers.
+pub struct State {
+    pub kit: Kit
+    store: Obj
+    pub settings: Settings
+    pub timer: Timer
+    /// The button in the menu bar with its icon.
+    item: Obj
+    pub bar: Option<Bar> = .None
+    pub cards: Vec<Card> = []
+    /// When the cards came.
+    since: i64 = 0
+    /// A bar that only says something, and until when.
+    toast: Option<Bar> = .None
+    toast_until: i64 = 0
+    pub preferences: Option<Preferences> = .None
+    sound: Option<Obj> = .None
+    /// Whether macOS shows our notifications.
+    may_notify: bool = false
+    /// When the timer has to look again.
+    next: i64 = 0
+}
+
+pub fn main() {
+    provide { std.Unsafe } { provide { Mac, objc.BlockSys, objc.DarwinBlockRuntime } {
+        let pool = Mac.pool_push()
+        // An app without an icon in the Dock.
+        let _ = Mac.set_policy(app(), 1)
+        let kit = Kit.open(in_spanish())
+        Mac.set_delegate(app(), kit.hearer.target)
+        Mac.finish_launching(app())
+        let s = State.open(kit, own_store())
+        make_main_menu(kit)
+        kit.hearer.listen()
+        s.first_time()
+        s.tick()
+        Mac.pool_pop(pool)
+        while true { if !turn(mut s) { return } }
+    } }
+}
+
+pub fn State.open(kit: Kit, store: Obj) -> State needs { Mac, std.Unsafe } {
+    let settings = Settings.load(store, kit.spanish)
+    let now = clock_now()
+    let off: Off = if !settings.on { .Always } else if settings.off_until is .Some(until) && until > unix_now() { .Until { time: now + (until - unix_now()) * SECOND } } else { .No }
+    let timer = Timer.start(moment(settings), off, settings)
+    if is_locked() { timer.lock(now) }
+    let item = Mac.retain(Mac.new_item(Mac.system_bar(Mac.bar_class()), -2.0))
+    Mac.set_item_name(item, ns("Breakula"))
+    if Mac.item_button(item) is .Some(button) {
+        Mac.set_tip(button, ns("Breakula"))
+        if menu_icon() is .Some(icon) { Mac.set_image(button, icon) }
+        Mac.set_target(button, kit.hearer.target)
+        Mac.set_action(button, kit.hearer.action)
+        Mac.set_tag(button, Command.OpenMenu.number())
+        // When either button of the mouse goes down, as menus do.
+        let _ = Mac.act_on(button, 2 | 8)
+    }
+    State { kit, store, settings: move settings, timer: move timer, item }
+}
+
+/// What the timer has to know now.
+priv fn moment(s: Settings) -> Moment needs { Mac } {
+    let m = Moment { now: clock_now(), awake: clock_awake(), idle: idle_time() }
+    if s.has_hours {
+        let local = local_time()
+        m.open = is_open(s.week, local)
+        if until_turn(s.week, local) is .Some(seconds) { m.turns = .Some(seconds * SECOND) }
+    }
+    m
+}
+
+/// When it runs for the first time it opens at login from then on, and shows its settings: nothing else would say that it's there.
+priv fn State.first_time(mut s: State) needs { Everything, std.Unsafe } {
+    if s.settings.kind == .Reminder || s.settings.tells_idle { ask_to_notify() }
+    if Mac.setting(s.store, ns("launched")).is_some() { return }
+    if is_installed() {
+        Mac.put(s.store, ns("1"), ns("launched"))
+        let _ = open_at_login(true)
+    }
+    s.open_preferences()
+}
+
+/// Waits for an event and handles it. Says `false` when the app has to end.
+pub fn turn(mut s: State) -> bool needs { Everything, std.Unsafe } {
+    let pool = Mac.pool_push()
+    defer Mac.pool_pop(pool)
+    let wait = std.num.max(s.next - clock_now(), 0)
+    let event = Mac.next_event(app(), std.u64.MAX, Mac.later(Mac.date_class(), wait.to_f64() / 1000.0), ns("kCFRunLoopDefaultMode"), true)
+    if event is .Some(e) {
+        if told(e) is .Some(n) {
+            if Command.from_number(n) is .Some(c) {
+                if c == .Quit { return false }
+                s.obey(c)
+            } else if HourField.from_number(n) is .Some(h) { s.obey_hours(h) }
+            s.tick()
+            return true
+        }
+        if !s.hear_keys(e) { Mac.send(app(), e) }
+    }
+    if clock_now() >= s.next { s.tick() }
+    true
+}
+
+/// Lets the timer look at the clock, and makes what is on the screen agree with it.
+pub fn State.tick(mut s: State) needs { Mac, std.Unsafe } {
+    let m = moment(s.settings)
+    // In case macOS didn't say that the screen was unlocked.
+    if s.timer.locked_for(m.now) > MINUTE && !is_locked() { s.timer.unlock() }
+    for e in s.timer.step(m, s.settings) { s.react(e) }
+    s.agree(m)
+    s.next = s.timer.next(s.settings)
+    if s.toast.is_some() { s.next = std.num.min(s.next, s.toast_until) }
+}
+
+priv fn State.react(mut s: State, e: Event) needs { Mac, std.Unsafe } {
+    match e {
+        .Began => s.play(false)
+        .Ended => s.play(true)
+        .Reminded => {
+            s.play(false)
+            s.announce(s.settings.title.clone(), s.settings.message.clone())
+        }
+        .Rested { away } => if s.settings.tells_idle {
+            let time = in_words(away, s.kit.spanish)
+            s.announce(s.kit.say("Your countdown began again", "Tu cuenta empezó de nuevo"), s.kit.say("You were away for $time.", "Estuviste fuera $time."))
+        }
+    }
+}
+
+/// Opens, changes and closes windows for what the timer is at.
+priv fn State.agree(mut s: State, m: Moment) needs { Mac, std.Unsafe } {
+    if s.timer.phase is .Asking { .. } {
+        if s.bar.is_none() && pointed_screen() is .Some(screen) {
+            s.close_toast()
+            let b = Bar.ask(s.kit, Mac.free_frame(screen), s.settings, s.timer, m.now)
+            s.kit.appear(b.window, false)
+            s.bar = .Some(move b)
+        }
+        if s.bar is .Some(b) { b.count(s.timer.countdown(m.now), s.kit) }
+    } else { s.close_bar() }
+
+    if s.timer.phase is .Resting { until, since } {
+        let left = until - m.now
+        if s.cards.is_empty() {
+            s.close_toast()
+            s.cards = open_cards(s.kit, s.settings, Progress { left, whole: until - since })
+            s.since = m.now
+            // Without a backdrop the other windows can be used, so their keys stay with them.
+            for i in 0..s.cards.len() { s.kit.appear(s.cards[i].window, i == 0 && s.settings.backdrop) }
+        }
+        for c in s.cards { c.count(left) }
+    } else { s.close_cards() }
+
+    if s.toast.is_some() && m.now >= s.toast_until { s.close_toast() }
+    if Mac.item_button(s.item) is .Some(button) { Mac.set_dim(button, s.timer.off != .No || !m.open) }
+    if s.timer.off == .No && (!s.settings.on || s.settings.off_until.is_some()) { s.remember(.No) }
+}
+
+priv fn State.close_bar(mut s: State) needs { Mac } { if std.mem.replace(mut s.bar, .None) is .Some(b) { b.close() } }
+
+priv fn State.close_toast(mut s: State) needs { Mac } { if std.mem.replace(mut s.toast, .None) is .Some(b) { b.close() } }
+
+priv fn State.close_cards(mut s: State) needs { Mac } {
+    for c in s.cards { c.close() }
+    s.cards.clear()
+}
+
+priv fn State.play(mut s: State, lower: bool) needs { Mac } {
+    if std.mem.replace(mut s.sound, .None) is .Some(old) {
+        let _ = Mac.stop(old)
+        Mac.release(old)
+    }
+    s.sound = s.settings.sound.play(lower, s.settings.volume)
+}
+
+/// Says something with a notification, or with a bar when macOS wouldn't show one.
+priv fn State.announce(mut s: State, title: str, body: str) needs { Mac, std.Unsafe } {
+    // macOS keeps those of the app in front to itself.
+    if s.may_notify && !Mac.is_active(app()) {
+        notify(title, body)
+        return
+    }
+    let .Some(screen) = pointed_screen() else { return }
+    s.close_toast()
+    let b = Bar.tell(s.kit, Mac.free_frame(screen), s.settings, title, body)
+    s.kit.appear(b.window, false)
+    s.toast = .Some(move b)
+    s.toast_until = clock_now() + TOLD
+}
+
+/// Takes the keys that are pressed during a break. Says `false` when they aren't for it.
+priv fn State.hear_keys(mut s: State, e: Obj) -> bool needs { Mac, std.Unsafe } {
+    if s.cards.is_empty() || Mac.kind(e) != KEY_DOWN { return false }
+    let .Some(window) = Mac.window_of(e) else { return false }
+    if !s.cards.any({ c => c.window == window }) { return false }
+    let code = Mac.key_code(e)
+    if s.settings.ends && clock_now() - s.since >= TYPING && (code == RETURN || code == ENTER || code == ESCAPE || code == SPACE) {
+        let _ = s.timer.finish(clock_now(), s.settings)
+        s.tick()
+    }
+    true
+}
+
+pub fn State.obey(mut s: State, c: Command) needs { Everything, std.Unsafe } {
+    let now = clock_now()
+    match c {
+        .OpenMenu => s.open_menu()
+        .StartNow => if !(s.timer.phase is .Resting { .. }) { let e = s.timer.begin(now, s.settings); s.react(e) }
+        .Snooze => s.timer.snooze(now, s.settings)
+        .Skip => s.timer.skip(now, s.settings)
+        // Who ends a break knows it, so there is no sound.
+        .EndRest => { let _ = s.timer.finish(now, s.settings) }
+        .TurnOn => s.turn_on()
+        .Off30 => s.turn_off(.Until { time: now + MINUTE * 30 })
+        .Off60 => s.turn_off(.Until { time: now + HOUR })
+        .Off120 => s.turn_off(.Until { time: now + HOUR * 2 })
+        .Off240 => s.turn_off(.Until { time: now + HOUR * 4 })
+        .OffToday => s.turn_off(.Until { time: now + (86_400 - local_time().second) * SECOND })
+        .OffAlways => s.turn_off(.Always)
+        .Preferences => s.open_preferences()
+        .About => show_about(s.kit)
+        .Quit => {}
+        .Woke => {}
+        .Locked => s.timer.lock(now)
+        .Unlocked => s.timer.unlock()
+        // They open again where the screens are now.
+        .ScreensChanged => { s.close_cards(); s.close_bar(); s.close_toast() }
+        .MayNotify => { s.may_notify = true }
+        .MayNotNotify => { s.may_notify = false }
+        .TextChanged => if s.preferences is .Some(p) { p.read_text(mut s.settings); s.settings.save(s.store) }
+        .Tab => if std.mem.replace(mut s.preferences, .None) is .Some(p) {
+            p.turn_page(s.settings)
+            s.preferences = .Some(move p)
+        }
+        .AtLogin => if s.preferences is .Some(p) {
+            let on = p.read_login()
+            if on != opens_at_login() { p.set(.AtLogin, open_at_login(on) == on && on) }
+        }
+        .TrySound => s.play(false)
+        .FirstColors => {
+            let first = Settings.first(s.kit.spanish)
+            s.settings.main = first.main
+            s.settings.text = first.text
+            s.settings.save(s.store)
+            s.refresh_preferences()
+        }
+        _ => s.change(c)
+    }
+}
+
+/// Takes a setting that was changed in the window.
+priv fn State.change(mut s: State, c: Command) needs { Everything, std.Unsafe } {
+    let every = s.settings.every
+    if s.preferences is .Some(p) { p.read(c, mut s.settings) }
+    if s.settings.every != every { s.timer.retime(clock_now(), s.settings) }
+    match c {
+        .BreaksOn => if s.settings.on { s.turn_on() } else { s.turn_off(.Always) }
+        .KindOfBreak | .TellsIdle => if s.settings.kind == .Reminder || s.settings.tells_idle { ask_to_notify() }
+        .ChooseSound => s.play(false)
+        _ => {}
+    }
+    s.settings.save(s.store)
+}
+
+priv fn State.obey_hours(mut s: State, h: HourField) needs { Mac, std.Unsafe } {
+    if std.mem.replace(mut s.preferences, .None) is .Some(p) {
+        p.read_hours(h, mut s.settings)
+        s.preferences = .Some(move p)
+    }
+    s.settings.save(s.store)
+}
+
+priv fn State.turn_off(mut s: State, off: Off) needs { Mac } {
+    s.timer.turn_off(off, clock_now(), s.settings)
+    s.remember(off)
+}
+
+priv fn State.turn_on(mut s: State) needs { Mac } {
+    s.timer.turn_on(clock_now(), s.settings)
+    s.remember(.No)
+}
+
+/// Keeps whether the breaks are off, also for the next time that the app opens.
+priv fn State.remember(mut s: State, off: Off) needs { Mac } {
+    s.settings.on = off != .Always
+    s.settings.off_until = if off is .Until { time } { .Some(unix_now() + (time - clock_now()) / SECOND) } else { .None }
+    s.settings.save(s.store)
+    if s.preferences is .Some(p) { p.set(.BreaksOn, s.settings.on) }
+}
+
+priv fn State.open_preferences(mut s: State) needs { Mac, std.Unsafe } {
+    let shown = if s.preferences is .Some(p) { p.is_shown() } else { false }
+    if s.preferences.is_none() { s.preferences = .Some(Preferences.open(s.kit, s.settings)) } else if !shown { s.refresh_preferences() }
+    if s.preferences is .Some(p) && !s.kit.hidden { p.show() }
+}
+
+/// Shows the settings as they are now.
+priv fn State.refresh_preferences(mut s: State) needs { Mac, std.Unsafe } {
+    if std.mem.replace(mut s.preferences, .None) is .Some(p) {
+        p.refresh(s.settings)
+        s.preferences = .Some(move p)
+    }
+}
+
+// Menus
+
+/// Adds a line that gives a command, or that only says something. The menu keeps it.
+priv fn add_line(menu: Obj, kit: Kit, title: str, c: Option<Command>, key: str = "") -> Obj needs { Mac } {
+    let line = Mac.init_line(Mac.alloc(Mac.line_class()), ns(title), if c.is_some() { .Some(kit.hearer.action) } else { .None }, ns(key))
+    if c is .Some(command) {
+        Mac.set_target(line, kit.hearer.target)
+        Mac.set_tag(line, command.number())
+    }
+    Mac.add_line(menu, line)
+    Mac.release(line)
+    line
+}
+
+priv fn add_separator(menu: Obj) needs { Mac } { Mac.add_line(menu, Mac.separator(Mac.line_class())) }
+
+/// The menu as things are now. Whoever asks releases it.
+pub fn State.menu(s: State) -> Obj needs { Mac } {
+    let k = s.kit
+    let menu = Mac.make(Mac.menu_class())
+    let _ = add_line(menu, k, s.timer.status(moment(s.settings)).text(k.spanish), .None)
+    add_separator(menu)
+    if s.timer.phase is .Resting { .. } {
+        if s.settings.ends { let _ = add_line(menu, k, k.say("End Break", "Terminar pausa"), .Some(.EndRest)) }
+    } else { let _ = add_line(menu, k, k.say("Start Break Now", "Empezar una pausa ahora"), .Some(.StartNow)) }
+    if s.timer.off != .No { let _ = add_line(menu, k, k.say("Turn Breaks On", "Activar pausas"), .Some(.TurnOn)) } else {
+        let off = add_line(menu, k, k.say("Turn Breaks Off", "Desactivar pausas"), .None)
+        let times = Mac.make(Mac.menu_class())
+        for (c, title) in [
+            (Command.Off30, k.say("For 30 Minutes", "Durante 30 minutos")), (.Off60, k.say("For 1 Hour", "Durante 1 hora")), (.Off120, k.say("For 2 Hours", "Durante 2 horas"))
+            (.Off240, k.say("For 4 Hours", "Durante 4 horas")), (.OffToday, k.say("For the Rest of the Day", "Durante el resto del día")), (.OffAlways, k.say("Until I Turn Them On", "Hasta que las active"))
+        ] { let _ = add_line(times, k, title, .Some(c)) }
+        Mac.set_submenu(off, times)
+        Mac.release(times)
+    }
+    add_separator(menu)
+    let _ = add_line(menu, k, k.say("Settings…", "Ajustes…"), .Some(.Preferences), ",")
+    let _ = add_line(menu, k, k.say("About Breakula", "Acerca de Breakula"), .Some(.About))
+    add_separator(menu)
+    let _ = add_line(menu, k, k.say("Quit Breakula", "Salir de Breakula"), .Some(.Quit), "q")
+    menu
+}
+
+/// Shows the menu below the icon. It's made each time, so that it says what is true then.
+priv fn State.open_menu(s: State) needs { Mac } {
+    let .Some(button) = Mac.item_button(s.item) else { return }
+    let menu = s.menu()
+    Mac.set_menu(s.item, .Some(menu))
+    // It comes back when the menu is closed.
+    Mac.click(button, .None)
+    Mac.set_menu(s.item, .None)
+    Mac.release(menu)
+}
+
+/// The menu of the app at the top of the screen. It's never seen, but macOS looks in it for ⌘V in a text or ⌘W in a window.
+priv fn make_main_menu(kit: Kit) needs { Mac } {
+    let main = Mac.make(Mac.menu_class())
+    let own = Mac.make(Mac.menu_class())
+    Mac.set_submenu(add_line(main, kit, "", .None), own)
+    let _ = add_line(own, kit, kit.say("Settings…", "Ajustes…"), .Some(.Preferences), ",")
+    let _ = add_line(own, kit, kit.say("Quit Breakula", "Salir de Breakula"), .Some(.Quit), "q")
+    let edit = Mac.make(Mac.menu_class())
+    Mac.set_submenu(add_line(main, kit, "", .None), edit)
+    for (action, key) in [(c"undo:", "z"), (c"redo:", "Z"), (c"cut:", "x"), (c"copy:", "c"), (c"paste:", "v"), (c"selectAll:", "a"), (c"performClose:", "w"), (c"performMiniaturize:", "m")] {
+        // Without a target, whatever has the keyboard hears of it.
+        let line = Mac.init_line(Mac.alloc(Mac.line_class()), ns(key), .Some(Mac.selector(action)), ns(key))
+        Mac.add_line(edit, line)
+        Mac.release(line)
+    }
+    Mac.set_main_menu(app(), main)
+}
+
+/// The panel with the name, the version and the icon, which macOS draws from what the app says of itself.
+priv fn show_about(kit: Kit) needs { Mac, std.Unsafe } {
+    let middle = Mac.make(Mac.paragraph_class())
+    defer Mac.release(middle)
+    Mac.set_alignment(middle, 1)
+    let how = Mac.dictionary(Mac.dictionary_class())
+    Mac.put(how, middle, Mac.paragraph_key().read())
+    Mac.put(how, Mac.font(Mac.font_class(), 11.0, 0.0), Mac.font_key().read())
+    Mac.put(how, Mac.quiet_color(Mac.color_class()), Mac.color_key().read())
+    let text = kit.say("The count who counts down to your next break.\nWritten in Blood, all of it.", "El conde que cuenta lo que falta para tu próxima pausa.\nHecho entero en Blood.")
+    let credits = Mac.init_styled(Mac.alloc(Mac.styled_class()), ns(text), how)
+    defer Mac.release(credits)
+    let options = Mac.dictionary(Mac.dictionary_class())
+    Mac.put(options, credits, ns("Credits"))
+    Mac.activate(app(), true)
+    Mac.show_about(app(), options)
+}

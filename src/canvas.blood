@@ -1,0 +1,102 @@
+/// Draws on pictures in memory.
+namespace breakula
+
+/// A picture to draw on, in units from its top left corner. End it with `close`.
+@derive(Copy)
+pub struct Canvas { priv context: Obj }
+
+/// A part of an outline.
+@derive(Copy)
+pub enum Step {
+    To { x: f64, y: f64 }
+    Line { x: f64, y: f64 }
+    /// Bends towards `a`, and arrives from `b`.
+    Curve { ax: f64, ay: f64, bx: f64, by: f64, x: f64, y: f64 }
+}
+
+/// A clear canvas of `size` pixels on each side that counts `units` along them.
+pub fn Canvas.open(size: u64, units: f64) -> Option<Canvas> needs { Mac, std.Unsafe } {
+    let space = Mac.named_space(Mac.srgb_name().read())
+    defer Mac.release_cf(space)
+    // BGRA with the alpha multiplied in, which is what macOS draws fastest.
+    let .Some(context) = Mac.bitmap(0, size, size, 8, 0, space, 8194) else { return .None }
+    let scale = size.to_f64() / units
+    Mac.shift(context, 0.0, size.to_f64())
+    Mac.stretch(context, scale, -scale)
+    .Some(Canvas { context })
+}
+
+pub fn Canvas.close(c: Canvas) needs { Mac } { Mac.release_cf(c.context) }
+
+/// The picture as it is now. Whoever asks releases it.
+pub fn Canvas.picture(c: Canvas) -> Option<Obj> needs { Mac } { Mac.picture_of(c.context) }
+
+/// Moves the corner, and makes the units another size.
+pub fn Canvas.move_to(c: Canvas, x: f64, y: f64, scale: f64) needs { Mac } {
+    Mac.shift(c.context, x, y)
+    Mac.stretch(c.context, scale, scale)
+}
+
+priv fn Canvas.outline(c: Canvas, steps: Vec<Step>) needs { Mac } {
+    for s in steps {
+        match s {
+            .To { x, y } => Mac.start_at(c.context, x, y)
+            .Line { x, y } => Mac.line_to(c.context, x, y)
+            .Curve { ax, ay, bx, by, x, y } => Mac.curve_to(c.context, ax, ay, bx, by, x, y)
+        }
+    }
+}
+
+priv fn Canvas.use_color(c: Canvas, color: Color, alpha: f64) needs { Mac } {
+    let made = Mac.srgb(color.r, color.g, color.b, alpha)
+    defer Mac.release_cf(made)
+    Mac.fill_color(c.context, made)
+    Mac.line_color(c.context, made)
+}
+
+pub fn Canvas.fill(c: Canvas, steps: Vec<Step>, color: Color, alpha: f64 = 1.0) needs { Mac } {
+    c.use_color(color, alpha)
+    c.outline(steps)
+    Mac.close_path(c.context)
+    Mac.fill_path(c.context)
+}
+
+/// Draws a line with round ends.
+pub fn Canvas.line(c: Canvas, steps: Vec<Step>, width: f64, color: Color) needs { Mac } {
+    c.use_color(color, 1.0)
+    Mac.line_width(c.context, width)
+    Mac.round_ends(c.context, 1)
+    c.outline(steps)
+    Mac.line_path(c.context)
+}
+
+pub fn Canvas.dot(c: Canvas, center: Point, radius: f64, color: Color, alpha: f64 = 1.0) needs { Mac } {
+    c.use_color(color, alpha)
+    Mac.fill_oval(c.context, Rect { x: center.x - radius, y: center.y - radius, w: radius * 2.0, h: radius * 2.0 })
+}
+
+pub fn Canvas.square(c: Canvas, r: Rect, radius: f64, color: Color) needs { Mac } {
+    c.use_color(color, 1.0)
+    let path = Mac.round_rect(r, radius, radius, 0)
+    defer Mac.release_cf(path)
+    Mac.add_path(c.context, path)
+    Mac.fill_path(c.context)
+}
+
+/// Makes holes with what `draw` draws.
+pub fn Canvas.cut(c: Canvas, draw: () -> ()) needs { Mac } {
+    Mac.keep_state(c.context)
+    defer Mac.restore_state(c.context)
+    // 23 is kCGBlendModeDestinationOut: what is drawn takes away.
+    Mac.blend(c.context, 23)
+    draw()
+}
+
+/// `picture` as a file of this kind, or `None` when macOS can't make one.
+pub fn image_file(pictures: Vec<Obj>, kind: str) -> Option<Obj> needs { Mac } {
+    let out = Mac.no_data(Mac.mutable_data_class())
+    let .Some(writer) = Mac.image_writer(out, ns(kind), pictures.len(), 0) else { return .None }
+    defer Mac.release_cf(writer)
+    for p in pictures { Mac.add_image(writer, p, 0) }
+    if Mac.finish_image(writer) { .Some(out) } else { .None }
+}

@@ -1,0 +1,69 @@
+/// Draws what Breakula shows into files, to see it without waiting for a break: `blood run breakula.probe.main -- FOLDER`. No window is shown.
+///
+/// With `--spanish` the texts are in Spanish, and with `--dark` the settings are those of the dark mode.
+namespace breakula.probe
+
+@target(os: "macos")
+extern service Paper {
+    @objc("bitmapImageRepForCachingDisplayInRect:") fn new_copy(v: breakula.Obj, move area: breakula.Rect) -> Option<breakula.Obj>
+    @objc("cacheDisplayInRect:toBitmapImageRep:") fn copy_view(v: breakula.Obj, move area: breakula.Rect, to: breakula.Obj)
+    @objc("representationUsingType:properties:") fn as_file(r: breakula.Obj, kind: u64, how: breakula.Obj) -> breakula.Obj
+    @objc_class("NSAppearance") fn look_class() -> breakula.Obj
+    @objc("appearanceNamed:") fn look(cls: breakula.Obj, name: breakula.Obj) -> Option<breakula.Obj>
+    @objc("setAppearance:") fn set_look(w: breakula.Obj, look: Option<breakula.Obj>)
+}
+
+bundle Probing = { breakula.Mac, Paper }
+
+/// Draws a view with all that is in it.
+fn snap(view: breakula.Obj, path: str) needs { Probing } {
+    let area = breakula.Mac.bounds(view)
+    let .Some(copy) = Paper.new_copy(view, area) else { return }
+    Paper.copy_view(view, area, copy)
+    // 4 is PNG.
+    let data = Paper.as_file(copy, 4, breakula.Mac.dictionary(breakula.Mac.dictionary_class()))
+    let _ = breakula.Mac.write_data(data, breakula.ns(path), true)
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let folder = "build/probe"
+    let spanish = false
+    let dark = false
+    for a in std.os.args() { if a == "--spanish" { spanish = true } else if a == "--dark" { dark = true } else { folder = a.clone() } }
+    std.sys.Fs.make_dir_all(folder)?
+    provide { std.Unsafe } { provide { breakula.Mac, Paper } {
+        let pool = breakula.Mac.pool_push()
+        defer breakula.Mac.pool_pop(pool)
+        let app = breakula.app()
+        Paper.set_look(app, Paper.look(Paper.look_class(), breakula.ns(if dark { "NSAppearanceNameDarkAqua" } else { "NSAppearanceNameAqua" })))
+        for (name, picture) in [("icon", breakula.icon(1024)), ("small", breakula.icon(64)), ("menu", breakula.small_icon(36)), ("menu-large", breakula.small_icon(360))] {
+            let .Some(p) = picture else { continue }
+            defer breakula.Mac.release_cf(p)
+            if breakula.image_file([p], "public.png") is .Some(data) { let _ = breakula.Mac.write_data(data, breakula.ns("$folder/$name.png"), true) }
+        }
+        let kit = breakula.Kit.open(spanish)
+        let s = breakula.Settings.first(spanish)
+        let screen = breakula.Rect { x: 0.0, y: 0.0, w: 1200.0, h: 720.0 }
+        let card = breakula.Card.open(kit, screen, s, breakula.Progress { left: 83_000, whole: 120_000 })
+        snap(breakula.Mac.content(card.window), "$folder/card.png")
+
+        let timer = breakula.Timer.start(breakula.Moment { now: 0, awake: 0 }, .No, s)
+        timer.phase = .Asking { since: 0 }
+        snap(breakula.Mac.content(breakula.Bar.ask(kit, screen, s, timer, 0).window), "$folder/bar.png")
+        timer.late = true
+        timer.snoozes = 1
+        s.skips = true
+        snap(breakula.Mac.content(breakula.Bar.ask(kit, screen, s, timer, 75_000).window), "$folder/bar-late.png")
+        snap(breakula.Mac.content(breakula.Bar.tell(kit, screen, s, s.title, s.message).window), "$folder/bar-told.png")
+
+        s.week[1].spans.push(breakula.Span { from: 1200, to: 1320 })
+        let p = breakula.Preferences.open(kit, s)
+        for (tab, name) in [(0i64, "general"), (1, "hours"), (2, "customization"), (3, "system")] {
+            breakula.Mac.select_tab(p.tabs, tab)
+            p.turn_page(s)
+            snap(breakula.Mac.content(p.window), "$folder/settings-$name.png")
+            snap(breakula.Mac.document(p.scroller), "$folder/page-$name.png")
+        }
+    } }
+    0
+}

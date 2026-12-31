@@ -1,0 +1,68 @@
+/// Makes the app: `blood run breakula.bundle.main` builds `build/Breakula.app` and signs it for this Mac. With `-- --zip` it also packs it with its version in the name, for a release.
+///
+/// macOS remembers who may show notifications and open at login by the signature. `SIGN_ID` takes the name of a certificate, so that it's the same after the next build.
+namespace breakula.bundle
+
+priv const NAME: str = "Breakula"
+
+/// What `package.blood` says, the only place with the version.
+priv fn version() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    for line in std.sys.Fs.read_text("package.blood")?.lines() {
+        if line.trim().starts_with("version: \"") { return line.split("\"")[1].clone() }
+    }
+    fail std.Malformed { at: 0 }
+}
+
+priv fn info_plist(version: str) -> str {
+    let rows: Vec<(str, str)> = [
+        ("CFBundleName", NAME), ("CFBundleDisplayName", NAME), ("CFBundleExecutable", NAME), ("CFBundleIdentifier", "io.github.isturiz.breakula")
+        ("CFBundleIconFile", NAME), ("CFBundlePackageType", "APPL"), ("CFBundleShortVersionString", version.clone()), ("CFBundleVersion", version.clone())
+        ("CFBundleInfoDictionaryVersion", "6.0"), ("CFBundleDevelopmentRegion", "en"), ("LSMinimumSystemVersion", "14.0")
+        ("LSApplicationCategoryType", "public.app-category.healthcare-fitness"), ("NSPrincipalClass", "NSApplication"), ("NSHumanReadableCopyright", "© 2026 Mauricio Istúriz")
+    ]
+    let out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n"
+    for (key, value) in rows { out.push("\t<key>$key</key>\n\t<string>$value</string>\n") }
+    // macOS shows its own panels in the language of the user only when the app has that language.
+    out.push("\t<key>CFBundleLocalizations</key>\n\t<array>\n\t\t<string>en</string>\n\t\t<string>es</string>\n\t</array>\n")
+    // It lives in the menu bar, without an icon in the Dock.
+    out.push("\t<key>LSUIElement</key>\n\t<true/>\n\t<key>NSHighResolutionCapable</key>\n\t<true/>\n</dict>\n</plist>\n")
+    out
+}
+
+/// Runs a program and shows what it says when it fails. It gets only a few variables: `blood run` leaves one behind that keeps another `blood` from choosing its version.
+priv fn step(program: str, args: Vec<str>) -> bool needs { std.sys.Process, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    let cmd = std.sys.command(program)
+    let env: Vec<str> = []
+    for name in ["HOME", "PATH", "TMPDIR", "USER"] { if std.sys.Env.var(name) is .Some(value) { env.push("$name=$value") } }
+    cmd.env = .Some(env)
+    for a in args { std.sys.arg(mut cmd, a) }
+    let out = std.sys.Process.run_status(cmd)?
+    if out.status is .Code { code: 0 } { return true }
+    std.sys.Stdio.eprintln("$program failed:\n${out.stdout}${out.stderr}")
+    false
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let app = "build/$NAME.app"
+    let blood = "${std.sys.Env.var("HOME").unwrap_or("")}/.blood/bin/blood"
+    std.sys.Fs.make_dir_all("$app/Contents/MacOS")?
+    std.sys.Fs.make_dir_all("$app/Contents/Resources")?
+    if !step(blood, ["build", "--release", "breakula.main", "-o", "$app/Contents/MacOS/$NAME"])? { return 1 }
+    let version = version()?
+    std.sys.Fs.write("$app/Contents/Info.plist", std.bytes.of_str(info_plist(version)))?
+    let icon = "$app/Contents/Resources/$NAME.icns"
+    let drawn = provide { std.Unsafe } { provide { breakula.Mac } { breakula.write_icon(icon) } }
+    if !drawn {
+        std.sys.Stdio.eprintln("can't write $icon")
+        return 1
+    }
+    if !step("/usr/bin/codesign", ["--force", "--sign", std.sys.Env.var("SIGN_ID").unwrap_or("-"), "--timestamp=none", app.clone()])? { return 1 }
+    std.sys.Stdio.write_out("$app\n")?
+    if std.os.args().contains("--zip") {
+        let zip = "build/$NAME-$version.zip"
+        // As the Finder does it, which keeps the signature whole.
+        if !step("/usr/bin/ditto", ["-c", "-k", "--keepParent", app.clone(), zip.clone()])? { return 1 }
+        std.sys.Stdio.write_out("$zip\n")?
+    }
+    0
+}

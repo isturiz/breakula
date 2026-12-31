@@ -1,0 +1,130 @@
+/// The count, who sleeps. He is drawn 100 units wide and high.
+namespace breakula
+
+priv const NIGHT: Color = Color { r: 0.17, g: 0.11, b: 0.25 }
+priv const MOON: Color = Color { r: 0.96, g: 0.89, b: 0.72 }
+priv const SKIN: Color = Color { r: 0.8, g: 0.87, b: 0.82 }
+priv const EAR: Color = Color { r: 0.68, g: 0.76, b: 0.71 }
+priv const HAIR: Color = Color { r: 0.09, g: 0.07, b: 0.13 }
+priv const CAPE: Color = Color { r: 0.78, g: 0.13, b: 0.24 }
+
+/// The mirror image of an outline, which goes on from its end back to its start.
+priv fn both_sides(steps: Vec<Step>) -> Vec<Step> {
+    let out = [s for s in steps]
+    let i = steps.len()
+    while i > 1 {
+        i -= 1
+        let (x, y) = steps[i - 1].end()
+        out.push(match steps[i] {
+            .Curve { ax, ay, bx, by, .. } => Step.Curve { ax: 100.0 - bx, ay: by, bx: 100.0 - ax, by: ay, x: 100.0 - x, y }
+            .Line { .. } | .To { .. } => Step.Line { x: 100.0 - x, y }
+        })
+    }
+    out
+}
+
+priv fn Step.end(s: Step) -> (f64, f64) {
+    match s {
+        .To { x, y } => (x, y)
+        .Line { x, y } => (x, y)
+        .Curve { x, y, .. } => (x, y)
+    }
+}
+
+/// From the forehead down to the chin, on the left.
+priv fn face() -> Vec<Step> {
+    both_sides([
+        .To { x: 50.0, y: 20.0 }, .Curve { ax: 34.0, ay: 20.0, bx: 26.0, by: 31.0, x: 26.0, y: 46.0 }
+        .Curve { ax: 26.0, ay: 62.0, bx: 37.0, by: 77.0, x: 50.0, y: 77.0 }
+    ])
+}
+
+/// `x` on the left, or its mirror image.
+priv fn side(x: f64, left: bool) -> f64 { if left { x } else { 100.0 - x } }
+
+priv fn ear(left: bool) -> Vec<Step> {
+    [
+        .To { x: side(29.0, left), y: 40.0 }, .Curve { ax: side(24.0, left), ay: 38.0, bx: side(17.0, left), by: 34.0, x: side(13.5, left), y: 28.0 }
+        .Curve { ax: side(13.0, left), ay: 40.0, bx: side(17.0, left), by: 54.0, x: side(29.0, left), y: 57.0 }
+    ]
+}
+
+/// The hair, with its peak in the middle.
+priv fn hair() -> Vec<Step> {
+    both_sides([
+        .To { x: 50.0, y: 40.0 }, .Curve { ax: 46.0, ay: 35.0, bx: 42.0, by: 31.5, x: 37.5, y: 31.5 }
+        .Curve { ax: 31.5, ay: 31.5, bx: 28.0, by: 39.0, x: 26.5, y: 49.0 }, .Curve { ax: 21.0, ay: 30.0, bx: 30.0, by: 14.0, x: 50.0, y: 14.0 }
+    ])
+}
+
+priv fn eye(x: f64) -> Vec<Step> { [.To { x: x - 5.0, y: 50.0 }, .Curve { ax: x - 3.0, ay: 54.0, bx: x + 3.0, by: 54.0, x: x + 5.0, y: 50.0 }] }
+
+priv fn mouth() -> Vec<Step> { [.To { x: 41.5, y: 63.0 }, .Curve { ax: 45.0, ay: 66.5, bx: 55.0, by: 66.5, x: 58.5, y: 63.0 }] }
+
+priv fn fang(x: f64) -> Vec<Step> { [.To { x: x - 2.8, y: 64.4 }, .Line { x: x + 2.8, y: 64.9 }, .Line { x, y: 72.0 }] }
+
+/// The app's icon, without the space that macOS wants around it.
+priv fn Canvas.count(c: Canvas) needs { Mac } {
+    c.dot(Point { x: 50.0, y: 45.0 }, 36.0, MOON)
+    // The cape: black outside, and red inside, where its collar opens.
+    c.fill(both_sides([.To { x: 50.0, y: 74.0 }, .Curve { ax: 36.0, ay: 74.0, bx: 24.0, by: 66.0, x: 15.0, y: 52.0 }, .Curve { ax: 12.0, ay: 68.0, bx: 9.0, by: 84.0, x: 8.0, y: 100.0 }, .Line { x: 50.0, y: 100.0 }]), HAIR)
+    c.fill(both_sides([.To { x: 50.0, y: 72.0 }, .Curve { ax: 38.0, ay: 72.0, bx: 26.0, by: 68.0, x: 18.5, y: 59.0 }, .Curve { ax: 20.0, ay: 74.0, bx: 32.0, by: 88.0, x: 50.0, y: 95.0 }]), CAPE)
+    for left in [true, false] { c.fill(ear(left), EAR) }
+    c.fill(face(), SKIN)
+    c.fill(hair(), HAIR)
+    for x in [38.5f64, 61.5] { c.line(eye(x), 2.4, HAIR) }
+    for x in [45.5f64, 54.5] { c.fill(fang(x), WHITE) }
+    c.line(mouth(), 2.2, HAIR)
+}
+
+/// The app's icon at this size in pixels. Whoever asks releases it.
+pub fn icon(size: u64) -> Option<Obj> needs { Mac, std.Unsafe } {
+    let .Some(c) = Canvas.open(size, 1024.0) else { return .None }
+    defer c.close()
+    c.square(Rect { x: 100.0, y: 100.0, w: 824.0, h: 824.0 }, 185.0, NIGHT)
+    Mac.add_path(c.context, corners())
+    Mac.clip_path(c.context)
+    c.move_to(100.0, 100.0, 8.24)
+    c.count()
+    c.picture()
+}
+
+priv fn corners() -> Obj needs { Mac } { Mac.round_rect(Rect { x: 100.0, y: 100.0, w: 824.0, h: 824.0 }, 185.0, 185.0, 0) }
+
+/// Writes the icon for the Finder, in all the sizes that it wants.
+pub fn write_icon(path: str) -> bool needs { Mac, std.Unsafe } {
+    let all: Vec<Obj> = []
+    for size in [16u64, 32, 64, 128, 256, 512, 1024] { if icon(size) is .Some(p) { all.push(p) } }
+    let file = image_file(all, "com.apple.icns")
+    for p in all { Mac.release_cf(p) }
+    if file is .Some(data) { Mac.write_data(data, ns(path), true) } else { false }
+}
+
+/// The head of the count, for the menu bar. macOS gives it its color.
+pub fn small_icon(size: u64) -> Option<Obj> needs { Mac, std.Unsafe } {
+    let .Some(c) = Canvas.open(size, 78.0) else { return .None }
+    defer c.close()
+    c.move_to(-11.0, -7.0, 1.0)
+    for left in [true, false] { c.fill(ear(left), HAIR) }
+    c.fill(face(), HAIR)
+    c.fill(hair(), HAIR)
+    // What is skin on the icon is a hole here, with a thin edge.
+    c.cut() {
+        c.fill(both_sides([
+            .To { x: 50.0, y: 43.5 }, .Curve { ax: 46.0, ay: 37.0, bx: 43.0, by: 35.0, x: 39.0, y: 35.0 }
+            .Curve { ax: 33.5, ay: 35.0, bx: 31.5, by: 41.0, x: 31.5, y: 48.0 }, .Curve { ax: 31.5, ay: 60.0, bx: 40.0, by: 71.5, x: 50.0, y: 71.5 }
+        ]), HAIR)
+    }
+    for x in [40.5f64, 59.5] { c.line([.To { x: x - 4.0, y: 50.0 }, .Curve { ax: x - 2.0, ay: 53.5, bx: x + 2.0, by: 53.5, x: x + 4.0, y: 50.0 }], 4.2, HAIR) }
+    for x in [44.5f64, 55.5] { c.fill([.To { x: x - 3.4, y: 60.0 }, .Line { x: x + 3.4, y: 60.0 }, .Line { x, y: 69.0 }], HAIR) }
+    c.picture()
+}
+
+/// The same as an image for the menu bar, 18 points high.
+pub fn menu_icon() -> Option<Obj> needs { Mac, std.Unsafe } {
+    let .Some(p) = small_icon(54) else { return .None }
+    defer Mac.release_cf(p)
+    let i = Mac.image_from(Mac.alloc(Mac.image_class()), p, Size { w: 18.0, h: 18.0 })
+    Mac.set_template(i, true)
+    .Some(i)
+}
