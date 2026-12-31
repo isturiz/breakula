@@ -2,8 +2,8 @@ namespace breakula
 
 priv const START: i64 = 1_000_000
 
-/// Someone at a Mac. They move the mouse all the time unless `idle` says otherwise, and type when `keys` does. `looks` counts how often the app woke up.
-priv struct Sitting { timer: Timer, s: Settings, now: i64, asleep: i64 = 0, idle: i64 = 0, open: bool = true, call: bool = false, keys: bool = false, looks: u64 = 0 }
+/// Someone at a Mac. They move the mouse all the time unless `idle` says otherwise, and type when `keys` does. `looks` counts how often the app woke up, and `epoch` is the Unix time in milliseconds when their clock began.
+priv struct Sitting { timer: Timer, s: Settings, now: i64, asleep: i64 = 0, idle: i64 = 0, open: bool = true, call: bool = false, keys: bool = false, looks: u64 = 0, epoch: i64 = 1_800_000_000_400 }
 
 priv fn sit(s: Settings) -> Sitting {
     let copy = Settings.first(false)
@@ -38,6 +38,22 @@ priv fn Sitting.sleep(mut d: Sitting, time: i64) -> Vec<Event> {
     d.now += time
     d.asleep += time
     d.idle = 0
+    d.look()
+}
+
+priv fn Sitting.unix(d: Sitting) -> i64 { (d.epoch + d.now) / SECOND }
+
+/// What the app keeps now, if it kept nothing before.
+priv fn Sitting.kept(d: Sitting) -> Option<Kept> { d.timer.keep(d.unix(), .None) }
+
+/// Closes the app and opens it again after `time`, when the Mac began again too and its clock with it. With less than 0, somebody set the time back.
+priv fn Sitting.reopen(mut d: Sitting, time: i64) -> Vec<Event> {
+    let kept = d.kept()
+    d.epoch += d.now + time - START
+    d.now = START
+    d.asleep = 0
+    d.timer = Timer.start(d.moment(), .No, d.s)
+    if kept is .Some(k) { d.timer.resume(k, d.unix(), d.s) }
     d.look()
 }
 
@@ -459,4 +475,169 @@ test "whether there is a call is asked only when it matters" {
     d.timer.turn_off(.Always, d.now + HOUR, d.s)
     d.now += HOUR * 2
     assert !d.timer.minds_call(d.moment(), d.s)
+}
+
+test "the countdown goes on while the app is closed" {
+    let d = sit(Settings.first(false))
+    let _ = d.wait(MINUTE * 23)
+    assert d.left() == MINUTE * 5
+    assert d.reopen(MINUTE * 2).is_empty()
+    assert d.left() == MINUTE * 3
+    assert d.wait(MINUTE * 3 - 1).is_empty()
+    assert d.timer.phase == .Working
+    let _ = d.wait(1)
+    assert d.timer.phase == .Asking { since: d.now } && !d.timer.late
+}
+
+test "what is left is right to the second or two, however often the app is closed" (seed: u64, mut t: std.Tape) {
+    let d = sit(Settings.first(false))
+    let _ = seed
+    let _ = d.wait(t.pick(600_000).to_i64())
+    let left = d.left()
+    for _ in 0..3 {
+        let closed = t.pick(300_000).to_i64()
+        let _ = d.reopen(closed)
+        left -= closed
+        assert d.left() > left - SECOND * 2 && d.left() < left + SECOND
+        left = d.left()
+    }
+}
+
+test "a break that would have come while the app was closed is missed" {
+    for time in [MINUTE * 5, MINUTE * 6, HOUR * 50] {
+        let d = sit(Settings.first(false))
+        let _ = d.wait(MINUTE * 23)
+        assert d.reopen(time).is_empty()
+        assert d.timer.phase == .Working
+        assert d.left() == MINUTE * 28 && d.timer.rested == d.now
+    }
+}
+
+test "there is never more left than the time between breaks" {
+    let d = sit(Settings.first(false))
+    let _ = d.wait(MINUTE * 23)
+    // Somebody set the clock back.
+    let _ = d.reopen(-HOUR)
+    assert d.left() == MINUTE * 28
+    assert d.timer.rested == d.now
+    d.s.every = MINUTE * 10
+    let _ = d.reopen(MINUTE)
+    assert d.left() == MINUTE * 10
+    let _ = d.reopen(MINUTE)
+    assert d.left() == MINUTE * 9
+}
+
+test "a break that was put off still comes when it was put off to" {
+    let s = Settings.first(false)
+    s.snooze_limit = 1
+    let d = sit(s)
+    let _ = d.wait(MINUTE * 28)
+    d.timer.snooze(d.now, d.s)
+    let _ = d.look()
+    let _ = d.reopen(MINUTE)
+    assert d.left() == MINUTE * 2
+    // It can't be put off again, and the bar says how long ago the last break was.
+    assert !d.timer.can_snooze(d.s)
+    assert d.timer.late && d.now - d.timer.rested == MINUTE * 29
+    let _ = d.wait(MINUTE * 2)
+    assert d.timer.phase == .Asking { since: d.now }
+}
+
+test "a break can be put off for longer than the time between breaks" {
+    let s = Settings.first(false)
+    s.every = MINUTE * 10
+    s.snooze_for = MINUTE * 30
+    let d = sit(s)
+    let _ = d.wait(MINUTE * 10)
+    d.timer.snooze(d.now, d.s)
+    let _ = d.look()
+    let _ = d.reopen(MINUTE)
+    assert d.left() == MINUTE * 29
+    let _ = d.reopen(-HOUR)
+    assert d.left() == MINUTE * 30
+}
+
+test "nothing is kept when nothing counts down" {
+    let s = Settings.first(false)
+    let d = sit(s)
+    let _ = d.wait(MINUTE * 28)
+    assert d.timer.phase is .Asking { .. } && d.kept() == .None
+    let _ = d.timer.begin(d.now, d.s)
+    let _ = d.look()
+    assert d.kept() == .None
+    let _ = d.wait(MINUTE * 2)
+    assert d.kept().is_some()
+
+    for off in [Off.Always, .Until { time: d.now + HOUR }] {
+        d.timer.turn_off(off, d.now, d.s)
+        let _ = d.look()
+        assert d.kept() == .None
+        d.timer.turn_on(d.now, d.s)
+        let _ = d.look()
+        assert d.kept().is_some()
+    }
+
+    d.open = false
+    let _ = d.look()
+    assert d.kept() == .None
+    d.open = true
+    let _ = d.look()
+    assert d.kept().is_some()
+
+    d.timer.lock(d.now)
+    let _ = d.look()
+    assert d.kept() == .None
+    d.timer.unlock()
+    let _ = d.look()
+    assert d.kept().is_some()
+
+    let _ = d.wait(MINUTE * 6, false)
+    assert d.kept() == .None
+    d.idle = 0
+    let _ = d.look()
+    assert d.kept().is_some()
+
+    // The break is due, and only waits for the call.
+    d.call = true
+    let _ = d.wait(MINUTE * 30)
+    assert d.timer.status(d.moment()) == .OnCall && d.kept() == .None
+    let _ = d.reopen(MINUTE)
+    assert d.left() == MINUTE * 28
+}
+
+/// Looks at every `step` for `time`, and says how often another countdown was kept.
+priv fn Sitting.writes(mut d: Sitting, time: i64, step: i64, typing: bool) -> u64 {
+    let kept = d.kept()
+    let n = 0u64
+    for _ in 0..(time / step).to_u64() {
+        let _ = d.wait(step, typing)
+        let new = d.timer.keep(d.unix(), kept)
+        if new != kept { n += 1 }
+        kept = new
+    }
+    n
+}
+
+test "a countdown is kept again only when it's another one" {
+    let d = sit(Settings.first(false))
+    // Looking at other parts of a second rounds in other ways.
+    assert d.writes(MINUTE * 20, 730, true) == 0
+    // Away it stops being one, once, though it begins again each time.
+    assert d.writes(MINUTE * 30, PEEK, false) == 1
+    d.idle = 0
+    let _ = d.look()
+    let kept = d.kept()
+    // Somebody set the clock.
+    d.epoch += MINUTE
+    let new = d.timer.keep(d.unix(), kept)
+    assert new != kept
+    let _ = d.reopen(MINUTE)
+    assert d.left() == MINUTE * 27
+}
+
+test "a countdown is read as it was written" {
+    let k = Kept { due: 1_800_000_180, rested: 1_799_998_500, snoozes: 2, late: true }
+    assert k.text() == "1800000180 1799998500 2 1"
+    assert read_kept(k.text()) == .Some(k)
+    for bad in ["", "1", "soon", "0 0 0 0", "1800000180 1799998500 2", "1800000180 1799998500 2 yes", "-5 1799998500 0 0"] { assert read_kept(bad) == .None }
 }

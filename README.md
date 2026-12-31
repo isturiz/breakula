@@ -34,6 +34,9 @@ with `Return`, `Space` or `Esc`.
 When you leave the Mac for five minutes, lock it or put it to sleep, that was your break, and the count
 begins again when you're back.
 
+The count goes on while Breakula is closed. Open it again and the break comes when it would have, unless that time
+has passed: then a new count begins.
+
 During a call nothing comes, and the bar waits until it's over. If you are typing when a break would cover the
 screen, it waits until you stop, for a minute at most.
 

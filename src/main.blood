@@ -21,6 +21,8 @@ pub struct State {
     store: Obj
     pub settings: Settings
     pub timer: Timer
+    /// The countdown that is kept for the next time that the app opens.
+    kept: Option<Kept> = .None
     /// The icon in the menu bar.
     item: Obj
     /// Its menu, which stays on it: macOS stops hearing clicks on an icon when its menu is taken away.
@@ -75,6 +77,8 @@ pub fn State.open(kit: Kit, store: Obj) -> State needs { Mac, std.Unsafe } {
     let now = clock_now()
     let off: Off = if !settings.on { .Always } else if settings.off_until is .Some(until) && until > unix_now() { .Until { time: now + (until - unix_now()) * SECOND } } else { .No }
     let timer = Timer.start(moment(settings), off, settings)
+    let kept = load_kept(store)
+    if kept is .Some(k) { timer.resume(k, unix_now(), settings) }
     if is_locked() { timer.lock(now) }
     let item = Mac.retain(Mac.new_item(Mac.system_bar(Mac.bar_class()), -2.0))
     Mac.set_item_name(item, ns("Breakula"))
@@ -86,7 +90,7 @@ pub fn State.open(kit: Kit, store: Obj) -> State needs { Mac, std.Unsafe } {
     let menu = Mac.make(Mac.menu_class())
     Mac.set_delegate(menu, kit.hearer.target)
     Mac.set_menu(item, menu)
-    let s = State { kit, store, settings: move settings, timer: move timer, item, menu, deck: Deck.open(Mac.clock(4)) }
+    let s = State { kit, store, settings: move settings, timer: move timer, kept, item, menu, deck: Deck.open(Mac.clock(4)) }
     s.write_menu(moment(s.settings))
     s
 }
@@ -141,6 +145,7 @@ pub fn State.tick(mut s: State) needs { Mac, std.Unsafe } {
     // In case macOS didn't say that the screen was unlocked.
     if s.timer.locked_for(m.now) > MINUTE && !is_locked() { s.timer.unlock() }
     for e in s.timer.step(m, s.settings) { s.react(e) }
+    s.keep_countdown()
     s.agree(m)
     s.next = s.timer.next(s.settings)
     if s.toast.is_some() { s.next = std.num.min(s.next, s.toast_until) }
@@ -152,6 +157,14 @@ pub fn State.tick(mut s: State) needs { Mac, std.Unsafe } {
         } else { close(window) }
     }
     s.leaving = move still
+}
+
+/// Keeps the countdown at once when it's another one, since the app can end without a word. While it only goes on, nothing is written.
+priv fn State.keep_countdown(mut s: State) needs { Mac } {
+    let kept = s.timer.keep(unix_now(), s.kept)
+    if kept == s.kept { return }
+    s.kept = kept
+    save_kept(s.store, kept)
 }
 
 /// Lets a window go away little by little.

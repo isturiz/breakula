@@ -490,6 +490,14 @@ pub fn Settings.load(store: Obj, spanish: bool) -> Settings needs { Mac } {
 
 pub fn Settings.save(s: Settings, store: Obj) needs { Mac } { for (name, value) in s.pairs() { Mac.put(store, ns(value), ns(name)) } }
 
+/// Where the countdown is kept. It's no setting, so it isn't written with them.
+priv const KEPT: str = "countdown"
+
+/// The countdown of the last time that the app was open.
+pub fn load_kept(store: Obj) -> Option<Kept> needs { Mac } { if Mac.setting(store, ns(KEPT)) is .Some(value) { read_kept(text_of(value)) } else { .None } }
+
+pub fn save_kept(store: Obj, kept: Option<Kept>) needs { Mac } { if kept is .Some(k) { Mac.put(store, ns(k.text()), ns(KEPT)) } else { Mac.forget(store, ns(KEPT)) } }
+
 pub fn opens_at_login() -> bool needs { Mac } { Mac.login_status(Mac.login_item(Mac.login_class())) == 1 }
 
 /// Asks macOS to open Breakula at login, or not to.

@@ -102,7 +102,51 @@ pub struct Timer {
     priv last: Moment
 }
 
+/// A countdown that goes on while the app is closed. Its times are in seconds of Unix time, since the clock of a `Moment` begins again when the Mac does.
+@derive(Copy, Eq, Show)
+pub struct Kept {
+    pub due: i64
+    pub rested: i64
+    pub snoozes: u64 = 0
+    pub late: bool = false
+}
+
 pub fn Timer.start(m: Moment, off: Off, s: Settings) -> Timer { Timer { phase: .Working, off, due: m.now + s.every, rested: m.now, last: m } }
+
+/// Goes on with the countdown of the last time that the app was open, where it would be now. `unix` is the time now. A break that would have come before was missed, and changes nothing.
+pub fn Timer.resume(mut t: Timer, k: Kept, unix: i64, s: Settings) {
+    // The clock of the Mac may have been set back, or the time between breaks may be shorter now. A break can be put off for longer than that.
+    let most = if k.snoozes > 0 { std.num.max(s.every, s.snooze_for) } else { s.every }
+    let left = std.num.min(k.due - unix, most / SECOND)
+    if left <= 0 { return }
+    t.due = t.last.now + left * SECOND
+    t.rested = t.last.now - std.num.max(unix - k.rested, 0) * SECOND
+    t.snoozes = k.snoozes
+    t.late = k.late
+}
+
+/// The countdown to keep after a `step`, for the next time that the app opens, or `None` when nothing counts down. `before` is the one that is kept already, and stays when the new one is only a second off: that comes from rounding.
+pub fn Timer.keep(t: Timer, unix: i64, before: Option<Kept>) -> Option<Kept> {
+    let now = t.last.now
+    if t.phase != .Working || t.off != .No || !t.last.open || t.locked.is_some() || t.away.is_some() || now >= t.due { return .None }
+    let k = Kept { due: unix + (t.due - now) / SECOND, rested: unix - (now - t.rested) / SECOND, snoozes: t.snoozes, late: t.late }
+    if before is .Some(b) && is_near(b.due, k.due) && is_near(b.rested, k.rested) && b.snoozes == k.snoozes && b.late == k.late { before } else { .Some(k) }
+}
+
+priv fn is_near(a: i64, b: i64) -> bool { a - b <= 1 && b - a <= 1 }
+
+/// Written as `1800000180 1799998500 1 1`: when the break comes, when the last one ended, how many times it was put off and whether it's late.
+pub fn Kept.text(k: Kept) -> str { "${k.due} ${k.rested} ${k.snoozes} ${flag(k.late)}" }
+
+/// `None` when it isn't one that `Kept.text` wrote.
+pub fn read_kept(text: str) -> Option<Kept> {
+    let parts = text.split(" ")
+    if parts.len() != 4 || parts[3] != "0" && parts[3] != "1" { return .None }
+    let due = std.num.parse_i64(parts[0]) ?? 0
+    let rested = std.num.parse_i64(parts[1]) ?? 0
+    if due <= 0 || rested <= 0 { return .None }
+    .Some(Kept { due, rested, snoozes: std.num.parse_u64(parts[2]) ?? 0, late: parts[3] == "1" })
+}
 
 /// The work begins now.
 priv fn Timer.restart(mut t: Timer, now: i64, s: Settings) {

@@ -48,7 +48,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         breakula.Mac.finish_launching(breakula.app())
         kit.hearer.listen()
         defer Stage.forget(store(), breakula.ns(SUITE))
-        if only_menu { open_menu(kit) } else { breaks(kit) + menus(kit) + settings(kit) + hours(kit) + news(kit) }
+        if only_menu { open_menu(kit) } else { breaks(kit) + menus(kit) + openings(kit) + settings(kit) + hours(kit) + news(kit) }
     } }
     if wrong == 0 { 0 } else { 1 }
 }
@@ -244,6 +244,53 @@ fn menus(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.Stdio
     s.obey(.StartNow)
     s.tick()
     wrong + expect(read_menu(s).contains(" left||End Break|"), "during a break the menu can end it")
+}
+
+/// Opens the app again, as if it had been closed for this many minutes. With less than 0, the clock was set back.
+fn reopen(kit: breakula.Kit, minutes: i64) -> breakula.State needs { Rehearsing, std.Unsafe } {
+    let by = minutes * 60
+    if breakula.load_kept(store()) is .Some(k) { breakula.save_kept(store(), .Some(breakula.Kept { due: k.due - by, rested: k.rested - by, ..k })) }
+    let s = start(kit)
+    s.tick()
+    s
+}
+
+/// What is left of the countdown when the app opens again.
+fn openings(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.Stdio } {
+    Stage.forget(store(), breakula.ns(SUITE))
+    let s = start(kit)
+    s.tick()
+    s = reopen(kit, 23)
+    let wrong = expect(read_menu(s).starts_with("|Next break in 5 minutes|"), "the countdown goes on while the app is closed")
+    s = reopen(kit, 2)
+    wrong += expect(read_menu(s).starts_with("|Next break in 3 minutes|"), "and again, from where it was")
+    s = reopen(kit, 4)
+    wrong += expect(s.bar.is_none() && read_menu(s).starts_with("|Next break in 28 minutes|"), "a break that was missed doesn't come, and a whole countdown begins")
+    s = reopen(kit, -60)
+    wrong += expect(read_menu(s).starts_with("|Next break in 28 minutes|"), "a clock that was set back doesn't put the break off")
+    breakula.save_kept(store(), .None)
+    s.tick()
+    wrong += expect(breakula.load_kept(store()).is_none(), "while it only goes on, it isn't written again")
+    hurry(mut s)
+    s.obey(.Snooze)
+    s.tick()
+    s = reopen(kit, 1)
+    wrong += expect(read_menu(s).starts_with("|Next break in 2 minutes|") && s.timer.snoozes == 1 && s.timer.late, "a break that was put off comes when it was put off to")
+    hurry(mut s)
+    wrong += expect(s.bar.is_some() && breakula.load_kept(store()).is_none(), "nothing is kept while the bar asks")
+    s.obey(.StartNow)
+    s.tick()
+    wrong += expect(breakula.load_kept(store()).is_none(), "nor during a break")
+    s.obey(.EndRest)
+    s.tick()
+    wrong += expect(breakula.load_kept(store()).is_some(), "but it is after the break")
+    s.obey(.OffAlways)
+    s.tick()
+    wrong += expect(breakula.load_kept(store()).is_none(), "and not when the breaks are off")
+    s.obey(.TurnOn)
+    s.tick()
+    s = reopen(kit, 10)
+    wrong + expect(read_menu(s).starts_with("|Next break in 18 minutes|"), "turned on again, it goes on as before")
 }
 
 /// Opens the menu as a click on the icon does, again and again, and closes it from inside each time. An icon can stop hearing clicks after the first one.
