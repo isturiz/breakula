@@ -189,7 +189,7 @@ priv fn Page.slider(mut p: Page, title: str, c: Command, part: f64, x: f64, w: f
 priv fn percent(part: f64) -> str { "${(part * 100.0).round().to_u64()} %" }
 
 /// The buttons that write another text, and the one before.
-priv fn Page.suggest(mut p: Page, x: f64) needs { Mac } {
+priv fn Page.suggest(mut p: Page) needs { Mac } {
     let k = p.kit
     let title = k.say("Surprise Me", "Sorpréndeme")
     let says = k.say("Back to the text before", "Volver al texto anterior")
@@ -198,25 +198,19 @@ priv fn Page.suggest(mut p: Page, x: f64) needs { Mac } {
     let other = Mac.full_button(Mac.button_class(), ns(title), dice, k.hearer.target, k.hearer.action)
     Mac.set_tip(other, ns(k.say("Writes another title and message", "Escribe otro título y otro mensaje")))
     let w = Mac.natural_size(other).w.ceil() + 8.0
-    let _ = p.add(other, Rect { x, y: p.y + 23.0, w, h: 28.0 })
+    let _ = p.add(other, Rect { x: LEFT, y: p.y, w, h: 28.0 })
     p.wire(other, .OtherText)
     let last = Mac.image_button(Mac.button_class(), arrow, k.hearer.target, k.hearer.action)
     Mac.set_tip(last, ns(says))
     Mac.set_enabled(last, p.went)
-    let _ = p.add(last, Rect { x: x + w + 8.0, y: p.y + 23.0, w: 40.0, h: 28.0 })
+    let _ = p.add(last, Rect { x: LEFT + w + 8.0, y: p.y, w: 40.0, h: 28.0 })
     p.wire(last, .LastText)
+    p.y += 44.0
 }
 
-// Tabs
-
-priv fn Page.general(mut p: Page, s: Settings) needs { Mac } {
+/// The fields for a text of the user.
+priv fn Page.text(mut p: Page, s: Settings) needs { Mac } {
     let k = p.kit
-    let third = INNER / 3.0
-    let breaks = p.begin(k.say("Breaks", "Pausas"), .Some((.BreaksOn, s.on)))
-    p.choice(k.say("Type", "Tipo"), .KindOfBreak, [k.say("Popup", "Ventana"), k.say("Notification", "Notificación")], if s.kind == .Popup { 0 } else { 1 }, LEFT, third - 24.0)
-    p.length(k.say("Frequency", "Frecuencia"), .Every, s.every, MINUTE, LEFT + third)
-    p.length(k.say("Length", "Duración"), .Rest, s.rest, SECOND, LEFT + third * 2.0)
-    p.y += 66.0
     let _ = p.label(k.say("Title", "Título"), LEFT, p.y, INNER)
     let title = Mac.text_field(Mac.label_class(), ns(s.title))
     Mac.set_spoken(title, ns(k.say("Title", "Título")))
@@ -234,10 +228,24 @@ priv fn Page.general(mut p: Page, s: Settings) needs { Mac } {
     Mac.set_spoken(text, ns(k.say("Message", "Mensaje")))
     let _ = p.add(box, Rect { x: LEFT, y: p.y + 24.0, w: INNER, h: 76.0 })
     p.message = .Some(text)
-    p.y += 116.0
-    p.choice(k.say("Language of the text", "Idioma del texto"), .TextLanguage, LANGUAGE_NAMES.to_vec(), if s.spanish { 1 } else { 0 }, LEFT, third - 24.0)
-    p.suggest(LEFT + third)
+    p.y += 112.0
+    p.suggest()
+}
+
+// Tabs
+
+priv fn Page.general(mut p: Page, s: Settings) needs { Mac } {
+    let k = p.kit
+    let third = INNER / 3.0
+    let breaks = p.begin(k.say("Breaks", "Pausas"), .Some((.BreaksOn, s.on)))
+    p.choice(k.say("Type", "Tipo"), .KindOfBreak, [k.say("Popup", "Ventana"), k.say("Notification", "Notificación")], if s.kind == .Popup { 0 } else { 1 }, LEFT, third - 24.0)
+    p.length(k.say("Frequency", "Frecuencia"), .Every, s.every, MINUTE, LEFT + third)
+    p.length(k.say("Length", "Duración"), .Rest, s.rest, SECOND, LEFT + third * 2.0)
     p.y += 66.0
+    p.choice(k.say("Text", "Texto"), .RandomText, [k.say("Fixed", "Fijo"), k.say("Random", "Aleatorio")], if s.random { 1 } else { 0 }, LEFT, third - 24.0)
+    p.choice(k.say("Language of the text", "Idioma del texto"), .TextLanguage, LANGUAGE_NAMES.to_vec(), if s.spanish { 1 } else { 0 }, LEFT + third, third - 24.0)
+    p.y += 66.0
+    if s.random { p.note(k.say("Each break says something different, and your fixed text is kept.", "Cada pausa dice algo distinto, y tu texto fijo se conserva.")) } else { p.text(s) }
     p.end(breaks)
 
     let smart = p.begin(k.say("Smart Breaks", "Pausas inteligentes"), .Some((.SmartOn, s.smart)))
@@ -509,6 +517,7 @@ pub fn Preferences.read(p: Preferences, c: Command, mut s: Settings) needs { Mac
             .SmartOn => { s.smart = is_on(o) }
             .IdleFor => { s.idle_for = time_in(o, LEAST_IDLE) }
             .TellsIdle => { s.tells_idle = is_on(o) }
+            .RandomText => { s.random = Mac.choice(o) == 1 }
             .SnoozesOn => { s.snoozes = is_on(o) }
             .SnoozeFor => { s.snooze_for = time_in(o, LEAST) }
             .SnoozeLimit => { s.snooze_limit = std.num.max(Mac.choice(o), 0).to_u64() }

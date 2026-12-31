@@ -61,6 +61,13 @@ priv fn Settings.say_idea(mut s: Settings, i: u64) {
     s.message = message.clone()
 }
 
+/// The settings for a break that says this idea, or what the user chose when it's `None`.
+pub fn Settings.saying(s: Settings, idea: Option<u64>) -> Settings {
+    let out = s.clone()
+    if idea is .Some(i) { out.say_idea(i) }
+    out
+}
+
 /// What the break said before.
 priv struct Said { title: str, message: str, spanish: bool }
 
@@ -79,7 +86,7 @@ pub fn Deck.can_go_back(d: Deck) -> bool { !d.past.is_empty() }
 priv fn Deck.remember(mut d: Deck, s: Settings) { d.past.push(Said { title: s.title.clone(), message: s.message.clone(), spanish: s.spanish }) }
 
 /// Takes an idea that isn't what the break says now. None comes again until all of them did.
-priv fn Deck.take(mut d: Deck, now: Option<u64>) -> u64 {
+pub fn Deck.take(mut d: Deck, now: Option<u64>) -> u64 {
     d.left = [i for i in d.left if now != .Some(i)]
     if d.left.is_empty() {
         d.left = [i for i in 0..IDEAS.len() if now != .Some(i)]
@@ -94,9 +101,10 @@ pub fn Deck.draw(mut d: Deck, mut s: Settings) {
     s.say_idea(d.take(s.idea()))
 }
 
-/// Makes the break speak the other language: the same idea in it, or any when the text is of the user.
+/// Makes the break speak the other language: the same idea in it, or any when the text is of the user. While each break says another one, that text isn't seen, so it stays.
 pub fn Deck.speak(mut d: Deck, mut s: Settings, spanish: bool) {
     if s.spanish == spanish { return }
+    if s.random && s.idea().is_none() { s.spanish = spanish; return }
     d.remember(s)
     let i = s.idea() ?? d.take(.None)
     s.spanish = spanish

@@ -29,6 +29,10 @@ pub struct State {
     lines: Option<Lines> = .None
     pub bar: Option<Bar> = .None
     pub cards: Vec<Card> = []
+    /// Where the ideas for breaks with a random text come from.
+    deck: Deck
+    /// The idea of the last break, or `None` when it said the text of the user.
+    said: Option<u64> = .None
     /// When the cards came.
     since: i64 = 0
     /// A bar that only says something, and until when.
@@ -82,7 +86,7 @@ pub fn State.open(kit: Kit, store: Obj) -> State needs { Mac, std.Unsafe } {
     let menu = Mac.make(Mac.menu_class())
     Mac.set_delegate(menu, kit.hearer.target)
     Mac.set_menu(item, menu)
-    let s = State { kit, store, settings: move settings, timer: move timer, item, menu }
+    let s = State { kit, store, settings: move settings, timer: move timer, item, menu, deck: Deck.open(Mac.clock(4)) }
     s.write_menu(moment(s.settings))
     s
 }
@@ -159,11 +163,16 @@ priv fn State.leave(mut s: State, window: Obj, moving: Obj, away: f64) needs { M
 
 priv fn State.react(mut s: State, e: Event) needs { Mac, std.Unsafe } {
     match e {
-        .Began => s.play(false)
+        .Began => {
+            s.choose_text()
+            s.play(false)
+        }
         .Ended => s.play(true)
         .Reminded => {
+            s.choose_text()
             s.play(false)
-            s.announce(s.settings.title.clone(), s.settings.message.clone())
+            let says = s.settings.saying(s.said)
+            s.announce(says.title, says.message)
         }
         .Rested { away } => if s.settings.tells_idle {
             let time = in_words(away, s.kit.spanish)
@@ -171,6 +180,9 @@ priv fn State.react(mut s: State, e: Event) needs { Mac, std.Unsafe } {
         }
     }
 }
+
+/// Chooses what a break says when it begins, so that it's the same until its end.
+priv fn State.choose_text(mut s: State) { s.said = if s.settings.random { .Some(s.deck.take(s.said)) } else { .None } }
 
 /// Opens, changes and closes windows for what the timer is at.
 priv fn State.agree(mut s: State, m: Moment) needs { Mac, std.Unsafe } {
@@ -188,7 +200,7 @@ priv fn State.agree(mut s: State, m: Moment) needs { Mac, std.Unsafe } {
         let left = until - m.now
         if s.cards.is_empty() {
             s.close_toast()
-            s.cards = open_cards(s.kit, s.settings, Progress { left, whole: until - since })
+            s.cards = open_cards(s.kit, s.settings.saying(s.said), Progress { left, whole: until - since })
             s.since = m.now
             // Without a backdrop the other windows can be used, so their keys stay with them.
             for i in 0..s.cards.len() { s.kit.appear(s.cards[i].window, i == 0 && s.settings.backdrop, s.cards[i].layer, s.cards[i].room) }
@@ -316,6 +328,8 @@ priv fn State.change(mut s: State, c: Command) needs { Everything, std.Unsafe } 
         .BreaksOn => if s.settings.on { s.turn_on() } else { s.turn_off(.Always) }
         .KindOfBreak | .TellsIdle => if s.settings.kind == .Reminder || s.settings.tells_idle { ask_to_notify() }
         .ChooseSound => s.play(false)
+        // Other controls are needed.
+        .RandomText => s.refresh_preferences()
         _ => {}
     }
     s.settings.save(s.store)

@@ -87,6 +87,24 @@ fn buttons(v: breakula.Obj) -> Vec<breakula.Obj> needs { Rehearsing } {
     out
 }
 
+/// Whether some text in a view, or in those in it, is this one.
+fn shows(v: breakula.Obj, text: str) -> bool needs { Rehearsing } {
+    let all = Stage.subviews(v)
+    for i in 0..breakula.Mac.count(all) {
+        let one = breakula.Mac.at(all, i)
+        if Stage.is_a(one, breakula.Mac.label_class()) && breakula.text_of(breakula.Mac.text(one)) == text { return true }
+        if shows(one, text) { return true }
+    }
+    false
+}
+
+/// Whether there is a break that says this title and this message.
+fn says(s: breakula.State, title: str, message: str) -> bool needs { Rehearsing } {
+    if s.cards.is_empty() { return false }
+    let card = breakula.Mac.content(s.cards[0].window)
+    shows(card, title) && shows(card, message)
+}
+
 /// Presses the button with this title.
 fn press(window: breakula.Obj, title: str) -> bool needs { Rehearsing } {
     for b in buttons(breakula.Mac.content(window)) {
@@ -312,6 +330,46 @@ fn settings(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.St
     wrong += expect(s.settings.idea().is_some() && shows_text(s), "the button replaces it, and undoing what was typed doesn't break the new one")
     use_control(mut s, .LastText) { _ => }
     wrong += expect(s.settings.title == "Tea. $title" && shows_text(s), "and it can come back too")
+    s.obey(.StartNow)
+    s.tick()
+    wrong += expect(says(s, s.settings.title, typed), "a break says it")
+    s.obey(.EndRest)
+    s.tick()
+
+    use_control(mut s, .RandomText) { o => breakula.Mac.choose(o, 1) }
+    let fields = if s.preferences is .Some(p) { p.page.title.is_some() || p.page.message.is_some() } else { true }
+    wrong += expect(s.settings.random && !fields, "with a random text there is nothing to write")
+    use_control(mut s, .TextLanguage) { o => breakula.Mac.choose(o, 1) }
+    let last: Option<u64> = .None
+    let others = true
+    for _ in 0..5 {
+        s.obey(.StartNow)
+        s.tick()
+        let (one, more) = breakula.IDEAS[s.said ?? 0].spanish
+        others = others && s.said.is_some() && s.said != last && says(s, one, more)
+        last = s.said
+        s.obey(.ScreensChanged)
+        s.tick()
+        others = others && s.said == last && says(s, one, more)
+        s.obey(.EndRest)
+        s.tick()
+    }
+    wrong += expect(others, "each break says another one in Spanish, and the same one until it ends")
+    // The box for calls was tried before, and somebody may be in one now.
+    s.settings.calls = false
+    s.settings.kind = .Reminder
+    hurry(mut s)
+    let told = if s.toast is .Some(b) { shows(breakula.Mac.content(b.window), breakula.IDEAS[s.said ?? 0].spanish.0) } else { false }
+    wrong += expect(told && s.said != last, "and so does a notification")
+    s.settings.kind = .Popup
+    use_control(mut s, .TextLanguage) { o => breakula.Mac.choose(o, 0) }
+    use_control(mut s, .RandomText) { o => breakula.Mac.choose(o, 0) }
+    wrong += expect(s.settings.title == "Tea. $title" && s.settings.message == typed && shows_text(s), "the text of the user is still there")
+    s.obey(.StartNow)
+    s.tick()
+    wrong += expect(says(s, s.settings.title, typed), "and breaks say it again")
+    s.obey(.EndRest)
+    s.tick()
 
     if s.preferences is .Some(p) { breakula.Mac.select_tab(p.tabs, 2) }
     s.obey(.Tab)

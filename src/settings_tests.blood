@@ -16,6 +16,7 @@ test "settings are read as they were written" {
     s.title = "Zeit für «eine» Pause"
     s.message = "one\ntwo\n"
     s.spanish = true
+    s.random = true
     s.snooze_limit = 3
     s.main = Color { r: 0.0, g: 0.2, b: 1.0 }
     s.sound = .Silence

@@ -25,6 +25,8 @@ pub struct Settings {
     pub kind: Kind
     pub every: i64
     pub rest: i64
+    /// Whether each break says another idea, and not the title and the message that are here.
+    pub random: bool
     pub title: str
     pub message: str
     /// Whether those two are in Spanish. The rest of Breakula has its own language.
@@ -60,7 +62,7 @@ pub fn Settings.first(spanish: bool) -> Settings {
     let (title, message) = if spanish { IDEAS[0].spanish } else { IDEAS[0].english }
     Settings {
         on: true, off_until: .None, kind: .Popup, every: MINUTE * 28, rest: MINUTE * 2
-        title: title.clone(), message: message.clone(), spanish
+        random: false, title: title.clone(), message: message.clone(), spanish
         smart: true, idle_for: MINUTE * 5, tells_idle: false
         snoozes: true, snooze_for: MINUTE * 3, snooze_limit: 0, skips: false, ends: true, at_once: false, calls: true, types: true
         has_hours: false, week: first_week()
@@ -113,7 +115,7 @@ pub fn Settings.pairs(s: Settings) -> Vec<(str, str)> {
         ("breaks", flag(s.on)), ("offUntil", if s.off_until is .Some(time) { "$time" } else { "" })
         ("kind", if s.kind == .Popup { "popup" } else { "notification" })
         ("frequency", seconds(s.every)), ("length", seconds(s.rest)), ("title", s.title.clone()), ("message", s.message.clone())
-        ("messageLanguage", if s.spanish { "es" } else { "en" })
+        ("messageLanguage", if s.spanish { "es" } else { "en" }), ("randomMessage", flag(s.random))
         ("smartBreaks", flag(s.smart)), ("idleTime", seconds(s.idle_for)), ("idleNotification", flag(s.tells_idle))
         ("snooze", flag(s.snoozes)), ("snoozeLength", seconds(s.snooze_for)), ("snoozeLimit", "${s.snooze_limit}")
         ("skip", flag(s.skips)), ("endEarly", flag(s.ends)), ("startAtOnce", flag(s.at_once))
@@ -138,6 +140,7 @@ pub fn Settings.take(mut s: Settings, name: str, value: str) {
         "length" => { s.rest = time(value, LEAST) ?? s.rest }
         "title" => { s.title = value.clone() }
         "message" => { s.message = value.clone() }
+        "randomMessage" => { s.random = value != "0" }
         "messageLanguage" => { s.spanish = value == "es" || value != "en" && s.spanish }
         "smartBreaks" => { s.smart = value != "0" }
         "idleTime" => { s.idle_for = time(value, LEAST_IDLE) ?? s.idle_for }

@@ -34,6 +34,7 @@ pub enum Command {
     SmartOn
     IdleFor
     TellsIdle
+    RandomText
     OtherText
     LastText
     TextLanguage
@@ -59,10 +60,10 @@ pub enum Command {
 }
 
 /// All of them. The number of a command is its place here, and 0 is none.
-pub const COMMANDS: [Command; 51] = [
+pub const COMMANDS: [Command; 52] = [
     .StartNow, .Snooze, .Skip, .EndRest, .TurnOn, .Off30, .Off60, .Off120, .Off240, .OffToday, .OffAlways, .Preferences, .About, .Quit
     .Woke, .Locked, .Unlocked, .ScreensChanged, .TextChanged, .MayNotify, .MayNotNotify
-    .Tab, .BreaksOn, .KindOfBreak, .Every, .Rest, .SmartOn, .IdleFor, .TellsIdle, .OtherText, .LastText, .TextLanguage, .SnoozesOn, .SnoozeFor, .SnoozeLimit, .SkipsOn, .EndsOn, .AtOnce, .WaitsForCalls, .WaitsForTyping
+    .Tab, .BreaksOn, .KindOfBreak, .Every, .Rest, .SmartOn, .IdleFor, .TellsIdle, .RandomText, .OtherText, .LastText, .TextLanguage, .SnoozesOn, .SnoozeFor, .SnoozeLimit, .SkipsOn, .EndsOn, .AtOnce, .WaitsForCalls, .WaitsForTyping
     .HoursOn, .MainColor, .TextColor, .FirstColors, .ChooseSound, .TrySound, .Volume, .BackdropOn, .Opacity, .AtLogin, .AppLanguage
 ]
 

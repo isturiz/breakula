@@ -42,6 +42,19 @@ test "ideas come in the language of the texts" {
     assert !s.spanish && s.title == IDEAS[i].english.0 && s.message == IDEAS[i].english.1
 }
 
+test "a text of the user stays while others are said" {
+    let s = Settings.first(false)
+    let d = Deck.open(1)
+    s.title = "Drink something"
+    s.random = true
+    d.speak(mut s, true)
+    assert s.spanish && s.title == "Drink something" && !d.can_go_back()
+    let i = d.take(.None)
+    let said = s.saying(.Some(i))
+    assert said.title == IDEAS[i].spanish.0 && said.message == IDEAS[i].spanish.1
+    assert s.saying(.None) == s && s.title == "Drink something"
+}
+
 test "what the user wrote can come back" {
     let s = Settings.first(false)
     let d = Deck.open(1)
