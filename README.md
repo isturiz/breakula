@@ -35,7 +35,7 @@ When you leave the Mac for five minutes, lock it or put it to sleep, that was yo
 begins again when you're back.
 
 The count goes on while Breakula is closed. Open it again and the break comes when it would have, unless that time
-has passed: then a new count begins.
+has passed: then a new count begins. If you'd rather have a new one each time, turn that off in the settings.
 
 During a call nothing comes, and the bar waits until it's over. If you are typing when a break would cover the
 screen, it waits until you stop, for a minute at most.
@@ -69,6 +69,7 @@ one, two or four hours, the rest of the day, or until you turn them on.
 | | how long a snooze is, and how many a break can have |
 | | whether breaks can be skipped or ended early, and whether they ask before they start |
 | | whether they wait for a call to end, and for you to stop typing |
+| | whether the count goes on while Breakula is closed |
 | **Working Hours** | the hours of each day with breaks, up to four spans; they can go on after midnight |
 | **Customization** | the colors, the sound and its volume, and how much of the screen can be seen behind a break |
 | **System** | whether it opens at login, which it does from the first time that you open it; the language of the app |

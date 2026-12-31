@@ -294,7 +294,20 @@ fn openings(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.St
     s.obey(.TurnOn)
     s.tick()
     s = reopen(kit, 10)
-    wrong + expect(read_menu(s).starts_with("|Next break in 18 minutes|"), "turned on again, it goes on as before")
+    wrong += expect(read_menu(s).starts_with("|Next break in 18 minutes|"), "turned on again, it goes on as before")
+    s.obey(.Preferences)
+    use_control(mut s, .KeepsCountdown) { o => breakula.Mac.set_state(o, 0) }
+    wrong += expect(!s.settings.keeps && breakula.load_kept(store()).is_none(), "nothing is kept when the user doesn't want it")
+    wrong += expect(read_menu(s).starts_with("|Next break in 18 minutes|"), "and the countdown that is seen goes on")
+    // One that is there anyway isn't used.
+    let now = breakula.unix_now()
+    breakula.save_kept(store(), .Some(breakula.Kept { due: now + 300, rested: now - 1380 }))
+    s = reopen(kit, 0)
+    wrong += expect(!s.settings.keeps && read_menu(s).starts_with("|Next break in 28 minutes|") && breakula.load_kept(store()).is_none(), "then the app opens with a whole countdown")
+    s.obey(.Preferences)
+    use_control(mut s, .KeepsCountdown) { o => breakula.Mac.set_state(o, 1) }
+    s = reopen(kit, 10)
+    wrong + expect(s.settings.keeps && read_menu(s).starts_with("|Next break in 18 minutes|"), "and it's kept again once it's wanted")
 }
 
 /// Opens the menu as a click on the icon does, again and again, and closes it from inside each time. An icon can stop hearing clicks after the first one.

@@ -78,7 +78,7 @@ pub fn State.open(kit: Kit, store: Obj) -> State needs { Mac, std.Unsafe } {
     let off: Off = if !settings.on { .Always } else if settings.off_until is .Some(until) && until > unix_now() { .Until { time: now + (until - unix_now()) * SECOND } } else { .No }
     let timer = Timer.start(moment(settings), off, settings)
     let kept = load_kept(store)
-    if kept is .Some(k) { timer.resume(k, unix_now(), settings) }
+    if settings.keeps && kept is .Some(k) { timer.resume(k, unix_now(), settings) }
     if is_locked() { timer.lock(now) }
     let item = Mac.retain(Mac.new_item(Mac.system_bar(Mac.bar_class()), -2.0))
     Mac.set_item_name(item, ns("Breakula"))
@@ -159,9 +159,9 @@ pub fn State.tick(mut s: State) needs { Mac, std.Unsafe } {
     s.leaving = move still
 }
 
-/// Keeps the countdown at once when it's another one, since the app can end without a word. While it only goes on, nothing is written.
+/// Keeps the countdown at once when it's another one, since the app can end without a word. While it only goes on, nothing is written. When the user doesn't want that, none is kept.
 priv fn State.keep_countdown(mut s: State) needs { Mac } {
-    let kept = s.timer.keep(unix_now(), s.kept)
+    let kept: Option<Kept> = if s.settings.keeps { s.timer.keep(unix_now(), s.kept) } else { .None }
     if kept == s.kept { return }
     s.kept = kept
     save_kept(s.store, kept)
