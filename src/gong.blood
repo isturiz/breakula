@@ -1,0 +1,120 @@
+/// The sounds at the start and at the end of a break. They are made here, from the way that metal rings.
+namespace breakula
+
+@derive(Copy, Eq, Show)
+pub enum Sound { Silence, Gong, Bowl, Bell, Chime, Drop }
+
+pub const SOUNDS: [Sound; 6] = [.Silence, .Gong, .Bowl, .Bell, .Chime, .Drop]
+
+pub const RATE: u32 = 44_100
+
+pub fn Sound.key(s: Sound) -> str {
+    match s { .Silence => "none", .Gong => "gong", .Bowl => "bowl", .Bell => "bell", .Chime => "chime", .Drop => "drop" }
+}
+
+pub fn read_sound(key: str) -> Option<Sound> {
+    for s in SOUNDS { if s.key() == key { return .Some(s) } }
+    .None
+}
+
+/// One of the tones that something rings with.
+@derive(Copy)
+priv struct Tone {
+    hertz: f64
+    loud: f64
+    /// The seconds until a third of it is left.
+    lasts: f64
+    /// The seconds until it's at its loudest.
+    rises: f64 = 0.004
+    from: f64 = 0.0
+    /// How much higher it begins, for a drop of water.
+    bends: f64 = 0.0
+}
+
+/// How long it is, in seconds, and its tones.
+priv fn Sound.tones(s: Sound) -> (f64, Vec<Tone>) {
+    match s {
+        .Silence => (0.0, [])
+        // The low ones come in pairs that beat, and the high ones swell after the stroke.
+        .Gong => (6.0, [
+            Tone { hertz: 98.0, loud: 1.0, lasts: 2.2, rises: 0.02 }, Tone { hertz: 98.9, loud: 0.7, lasts: 2.4, rises: 0.03 }
+            Tone { hertz: 147.4, loud: 0.55, lasts: 1.7, rises: 0.02 }, Tone { hertz: 196.7, loud: 0.6, lasts: 1.6, rises: 0.03 }
+            Tone { hertz: 198.1, loud: 0.35, lasts: 1.7, rises: 0.05 }, Tone { hertz: 262.3, loud: 0.4, lasts: 1.2, rises: 0.08 }
+            Tone { hertz: 331.9, loud: 0.34, lasts: 1.0, rises: 0.12 }, Tone { hertz: 417.2, loud: 0.26, lasts: 0.85, rises: 0.16 }
+            Tone { hertz: 523.8, loud: 0.2, lasts: 0.7, rises: 0.2 }, Tone { hertz: 641.5, loud: 0.15, lasts: 0.55, rises: 0.24 }
+            Tone { hertz: 812.7, loud: 0.1, lasts: 0.45, rises: 0.26 }, Tone { hertz: 1033.1, loud: 0.06, lasts: 0.35, rises: 0.28 }
+        ])
+        .Bowl => (6.0, [
+            Tone { hertz: 220.0, loud: 1.0, lasts: 2.6, rises: 0.012 }, Tone { hertz: 220.7, loud: 0.6, lasts: 2.6, rises: 0.012 }
+            Tone { hertz: 609.4, loud: 0.45, lasts: 1.5 }, Tone { hertz: 611.0, loud: 0.25, lasts: 1.5 }
+            Tone { hertz: 1148.4, loud: 0.18, lasts: 0.8 }, Tone { hertz: 1810.6, loud: 0.07, lasts: 0.4 }
+        ])
+        .Bell => (4.0, [
+            Tone { hertz: 262.0, loud: 0.45, lasts: 1.7 }, Tone { hertz: 523.0, loud: 1.0, lasts: 1.1 }
+            Tone { hertz: 624.0, loud: 0.55, lasts: 0.9 }, Tone { hertz: 785.0, loud: 0.4, lasts: 0.7 }
+            Tone { hertz: 1048.0, loud: 0.5, lasts: 0.6 }, Tone { hertz: 1571.0, loud: 0.2, lasts: 0.35 }, Tone { hertz: 2100.0, loud: 0.12, lasts: 0.2 }
+        ])
+        .Chime => (3.0, chime())
+        .Drop => (0.9, [
+            Tone { hertz: 620.0, loud: 1.0, lasts: 0.07, bends: -0.45 }
+            Tone { hertz: 830.0, loud: 0.5, lasts: 0.09, from: 0.16, bends: -0.4 }
+        ])
+    }
+}
+
+/// Four rods, one after the other.
+priv fn chime() -> Vec<Tone> {
+    let out: Vec<Tone> = []
+    let rods: [(f64, f64); 4] = [(659.3, 0.0), (784.0, 0.13), (987.8, 0.26), (1318.5, 0.39)]
+    for (hertz, from) in rods {
+        out.push(Tone { hertz, loud: 0.8, lasts: 0.75, from })
+        // The next tone of a rod that hangs free.
+        out.push(Tone { hertz: hertz * 2.756, loud: 0.22, lasts: 0.25, from })
+    }
+    out
+}
+
+/// The sound as samples between -1 and 1. At the end of a break it's a bit lower.
+pub fn Sound.samples(s: Sound, lower: bool) -> Vec<f32> {
+    let (length, tones) = s.tones()
+    let rate = RATE.to_f64()
+    let count = (length * rate).to_u64()
+    let sum: Vec<f64> = Vec.filled(count, 0.0)
+    let pitch = if lower { 0.84 } else { 1.0 }
+    let turn: f64 = 6.283185307179586
+    for tone in tones {
+        let angle = 0.0f64
+        for i in (tone.from * rate).to_u64()..count {
+            let at = i.to_f64() / rate - tone.from
+            let fall = (-at / tone.lasts).exp()
+            let rise = if at < tone.rises { let part = at / tone.rises; part * part * (3.0 - 2.0 * part) } else { 1.0 }
+            sum[i] += angle.sin() * tone.loud * fall * rise
+            angle += turn * tone.hertz * pitch * (1.0 + tone.bends * (-at / 0.05).exp()) / rate
+        }
+    }
+    let most = 0.0f64
+    for x in sum { most = std.num.max(most, x.abs()) }
+    // The end fades to nothing, so that it doesn't click.
+    let tail = rate * 0.25
+    [(sum[i] / std.num.max(most, 1.0e-9) * 0.8 * std.num.min((count - 1 - i).to_f64() / tail, 1.0)).to_f32() for i in 0..count]
+}
+
+/// The samples as a WAV file, with one channel of 16 bits.
+pub fn wav(samples: Vec<f32>) -> Vec<u8> {
+    let size = samples.len().to_u32() * 2
+    let out = std.bytes.Bytes.with_capacity(44 + samples.len() * 2)
+    out.push_str("RIFF")
+    out.push_u32_le(36 + size)
+    out.push_str("WAVEfmt ")
+    out.push_u32_le(16)
+    out.push_u16_le(1)
+    out.push_u16_le(1)
+    out.push_u32_le(RATE)
+    out.push_u32_le(RATE * 2)
+    out.push_u16_le(2)
+    out.push_u16_le(16)
+    out.push_str("data")
+    out.push_u32_le(size)
+    for x in samples { out.push_u16_le(((std.num.clamp(x, -1.0, 1.0) * 32767.0).round().to_i32() & 0xffff).to_u16()) }
+    std.bytes.Bytes.into_vec(move out)
+}

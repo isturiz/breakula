@@ -1,0 +1,265 @@
+namespace breakula
+
+priv const START: i64 = 1_000_000
+
+/// Someone at a Mac. They type all the time unless `idle` says otherwise.
+priv struct Sitting { timer: Timer, s: Settings, now: i64, asleep: i64 = 0, idle: i64 = 0, open: bool = true }
+
+priv fn sit(s: Settings) -> Sitting {
+    let copy = Settings.first(false)
+    for (name, value) in s.pairs() { copy.take(name, value) }
+    Sitting { timer: Timer.start(Moment { now: START, awake: START }, .No, s), s: move copy, now: START }
+}
+
+priv fn Sitting.moment(d: Sitting) -> Moment { Moment { now: d.now, awake: d.now - d.asleep, idle: d.idle, open: d.open } }
+
+priv fn Sitting.look(mut d: Sitting) -> Vec<Event> { d.timer.step(d.moment(), d.s) }
+
+/// Lets time go by as the app does: it only looks when the timer asked for it.
+priv fn Sitting.wait(mut d: Sitting, time: i64, typing: bool = true) -> Vec<Event> {
+    let end = d.now + time
+    let out = d.look()
+    while d.now < end {
+        let next = std.num.min(std.num.max(d.timer.next(d.s), d.now + 1), end)
+        d.idle = if typing { 0 } else { d.idle + next - d.now }
+        d.now = next
+        for e in d.look() { out.push(e) }
+    }
+    out
+}
+
+priv fn Sitting.sleep(mut d: Sitting, time: i64) -> Vec<Event> {
+    d.now += time
+    d.asleep += time
+    d.idle = 0
+    d.look()
+}
+
+priv fn Sitting.left(d: Sitting) -> i64 { if d.timer.status(d.moment()) is .Next { left } { left } else { -1 } }
+
+test "a break is asked for, begins by itself and ends" {
+    let d = sit(Settings.first(false))
+    assert d.wait(MINUTE * 28 - 1).is_empty()
+    assert d.timer.phase == .Working
+    assert d.wait(1).is_empty()
+    assert d.timer.phase == .Asking { since: START + MINUTE * 28 }
+    assert d.timer.countdown(d.now) == .None
+    let _ = d.wait(PATIENCE)
+    assert d.timer.countdown(d.now) == .Some(COUNTDOWN)
+    assert d.wait(COUNTDOWN) == [.Began]
+    assert d.timer.status(d.moment()) == .Resting { left: MINUTE * 2 }
+    assert d.wait(MINUTE * 2) == [.Ended]
+    assert d.left() == MINUTE * 28
+}
+
+test "a break can begin without asking" {
+    let s = Settings.first(false)
+    s.at_once = true
+    let d = sit(s)
+    assert d.wait(MINUTE * 28) == [.Began]
+}
+
+test "a reminder only tells" {
+    let s = Settings.first(false)
+    s.kind = .Reminder
+    let d = sit(s)
+    assert d.wait(MINUTE * 28) == [.Reminded]
+    assert d.timer.phase == .Working
+    assert d.left() == MINUTE * 28
+}
+
+test "a break can be put off, up to a limit" {
+    let s = Settings.first(false)
+    s.snooze_limit = 2
+    let d = sit(s)
+    let _ = d.wait(MINUTE * 28)
+    for _ in 0..2 {
+        assert d.timer.can_snooze(d.s)
+        d.timer.snooze(d.now, d.s)
+        assert d.timer.late
+        assert d.left() == MINUTE * 3
+        let _ = d.wait(MINUTE * 3)
+        assert d.timer.phase is .Asking { .. }
+    }
+    assert !d.timer.can_snooze(d.s)
+    d.timer.snooze(d.now, d.s)
+    assert d.timer.phase is .Asking { .. }
+    // After the break it's as at the start.
+    let _ = d.wait(MINUTE * 4)
+    assert d.timer.can_snooze(d.s) && !d.timer.late
+}
+
+test "without a limit a break can always be put off" {
+    let d = sit(Settings.first(false))
+    let _ = d.wait(MINUTE * 28)
+    for _ in 0..50 {
+        d.timer.snooze(d.now, d.s)
+        let _ = d.wait(MINUTE * 3)
+    }
+    assert d.timer.can_snooze(d.s)
+    assert d.timer.rested == START
+}
+
+test "a break is skipped only when that is allowed" {
+    let s = Settings.first(false)
+    let d = sit(s)
+    let _ = d.wait(MINUTE * 28)
+    d.timer.skip(d.now, d.s)
+    assert d.timer.phase is .Asking { .. }
+    d.s.skips = true
+    d.timer.skip(d.now, d.s)
+    assert d.left() == MINUTE * 28 && d.timer.late
+}
+
+test "a break can end before its time" {
+    let d = sit(Settings.first(false))
+    assert d.timer.finish(d.now, d.s) == .None
+    assert d.timer.begin(d.now, d.s) == .Began
+    let _ = d.wait(SECOND * 10)
+    assert d.timer.finish(d.now, d.s) == .Some(.Ended)
+    assert d.left() == MINUTE * 28
+}
+
+test "time away from the Mac is a break" {
+    let d = sit(Settings.first(false))
+    let _ = d.wait(MINUTE * 10)
+    assert d.wait(MINUTE * 40, false).is_empty()
+    assert d.timer.phase == .Working
+    d.idle = 0
+    assert d.look() == [.Rested { away: MINUTE * 40 }]
+    assert d.left() == MINUTE * 28
+}
+
+test "a short time away isn't a break" {
+    let d = sit(Settings.first(false))
+    let _ = d.wait(MINUTE * 10)
+    let _ = d.wait(MINUTE * 5 - SECOND, false)
+    d.idle = 0
+    assert d.look().is_empty()
+    assert d.left() == MINUTE * 13 + SECOND
+}
+
+test "every time away that is long enough is found" (seed: u64, mut t: std.Tape) {
+    let d = sit(Settings.first(false))
+    let _ = seed
+    for _ in 0..6 {
+        let _ = d.wait(t.pick(240).to_i64() * SECOND)
+        if !(d.timer.phase == .Working) { return }
+        let away = MINUTE * 5 + SECOND + t.pick(600).to_i64() * SECOND
+        let _ = d.wait(away, false)
+        d.idle = 0
+        let found = d.look()
+        assert found.len() == 1 && found[0] is .Rested { .. }
+        assert d.left() == MINUTE * 28
+    }
+}
+
+test "the bar goes away when nobody is here" {
+    let d = sit(Settings.first(false))
+    let _ = d.wait(MINUTE * 24)
+    // Four minutes away when the bar comes.
+    assert d.wait(MINUTE * 4 + SECOND, false).is_empty()
+    assert d.timer.phase is .Asking { .. }
+    assert d.wait(MINUTE * 2, false).is_empty()
+    assert d.timer.phase == .Working
+}
+
+test "without smart breaks nobody has to be here" {
+    let s = Settings.first(false)
+    s.smart = false
+    let d = sit(s)
+    assert d.wait(MINUTE * 30, false) == [.Began]
+}
+
+test "sleep is a break when it's long enough" {
+    let d = sit(Settings.first(false))
+    let _ = d.wait(MINUTE * 27)
+    assert d.sleep(HOUR) == [.Rested { away: HOUR }]
+    assert d.left() == MINUTE * 28
+    let _ = d.wait(MINUTE * 27)
+    assert d.sleep(MINUTE * 2).is_empty()
+    // The break was due while the Mac slept, so it's asked for now and doesn't begin at once.
+    assert d.timer.phase == .Asking { since: d.now }
+}
+
+test "the bar begins again after the Mac slept" {
+    let d = sit(Settings.first(false))
+    let _ = d.wait(MINUTE * 28 + SECOND * 90)
+    assert d.sleep(MINUTE * 3).is_empty()
+    assert d.timer.phase == .Asking { since: d.now }
+}
+
+test "nothing begins while the screen is locked" {
+    let d = sit(Settings.first(false))
+    let _ = d.wait(MINUTE * 27)
+    d.timer.lock(d.now)
+    assert d.wait(MINUTE * 4).is_empty()
+    assert d.timer.phase == .Working
+    d.timer.unlock()
+    assert d.look().is_empty()
+    assert d.timer.phase == .Asking { since: d.now }
+
+    d.timer.lock(d.now)
+    assert d.wait(MINUTE * 6).is_empty()
+    d.timer.unlock()
+    assert d.look() == [.Rested { away: MINUTE * 6 }]
+    assert d.left() == MINUTE * 28
+}
+
+test "turning breaks off ends the one that is going on" {
+    let d = sit(Settings.first(false))
+    let _ = d.timer.begin(d.now, d.s)
+    d.timer.turn_off(.Always, d.now, d.s)
+    assert d.timer.status(d.moment()) == .Off
+    assert d.wait(HOUR * 5).is_empty()
+    d.timer.turn_on(d.now, d.s)
+    assert d.left() == MINUTE * 28
+}
+
+test "breaks that are off for a while come back" {
+    let d = sit(Settings.first(false))
+    d.timer.turn_off(.Until { time: d.now + HOUR }, d.now, d.s)
+    assert d.wait(HOUR - 1).is_empty()
+    assert d.timer.status(d.moment()) == .OffFor { left: 1 }
+    let _ = d.wait(1)
+    assert d.left() == MINUTE * 28
+}
+
+test "a break that is asked for begins also when they are off" {
+    let d = sit(Settings.first(false))
+    d.timer.turn_off(.Always, d.now, d.s)
+    let _ = d.timer.begin(d.now, d.s)
+    assert d.wait(MINUTE * 2) == [.Ended]
+    assert d.timer.status(d.moment()) == .Off
+}
+
+test "there are no breaks out of hours, and the count begins with them" {
+    let d = sit(Settings.first(false))
+    d.open = false
+    assert d.wait(HOUR * 3).is_empty()
+    assert d.timer.status(d.moment()) == .Closed
+    d.open = true
+    let _ = d.look()
+    assert d.left() > MINUTE * 17 && d.left() <= MINUTE * 28
+}
+
+test "a countdown wakes the app once for each second" {
+    let d = sit(Settings.first(false))
+    let _ = d.timer.begin(d.now, d.s)
+    let _ = d.look()
+    assert d.timer.next(d.s) == d.now + SECOND
+    d.now += 400
+    let _ = d.look()
+    assert d.timer.next(d.s) == d.now + 600
+}
+
+test "between breaks the app hardly wakes" {
+    let d = sit(Settings.first(false))
+    let times = 0u64
+    while d.timer.phase == .Working {
+        d.now = d.timer.next(d.s)
+        let _ = d.look()
+        times += 1
+    }
+    assert times <= 7
+}

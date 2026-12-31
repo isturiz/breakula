@@ -1,0 +1,168 @@
+/// What the user can change.
+namespace breakula
+
+@derive(Copy, Eq, Show)
+pub struct Color { pub r: f64, pub g: f64, pub b: f64 }
+
+pub const WHITE: Color = Color { r: 1.0, g: 1.0, b: 1.0 }
+/// The red of the cape.
+pub const RED: Color = Color { r: 0.5568627450980392, g: 0.12549019607843137, b: 0.22745098039215686 }
+
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    /// A window over the others.
+    Popup
+    /// Only a notification.
+    Reminder
+}
+
+/// All times are in milliseconds.
+@derive(Eq, Show)
+pub struct Settings {
+    pub on: bool
+    /// Until when the breaks are off, in seconds of Unix time.
+    pub off_until: Option<i64>
+    pub kind: Kind
+    pub every: i64
+    pub rest: i64
+    pub title: str
+    pub message: str
+    /// Whether time away from the Mac is a break.
+    pub smart: bool
+    pub idle_for: i64
+    pub tells_idle: bool
+    pub snoozes: bool
+    pub snooze_for: i64
+    /// How many times a break can be put off, or 0 for any number.
+    pub snooze_limit: u64
+    pub skips: bool
+    /// Whether a break can be ended before its time.
+    pub ends: bool
+    /// Whether a break begins without asking.
+    pub at_once: bool
+    pub has_hours: bool
+    /// From Monday to Sunday.
+    pub week: Vec<Day>
+    pub main: Color
+    pub text: Color
+    pub sound: Sound
+    pub volume: f64
+    pub backdrop: bool
+    pub opacity: f64
+}
+
+pub fn Settings.first(spanish: bool) -> Settings {
+    Settings {
+        on: true, off_until: .None, kind: .Popup, every: MINUTE * 28, rest: MINUTE * 2
+        title: if spanish { "Hora de una pausa." } else { "Time for a break." }
+        message: if spanish { "Mira a lo lejos.\nEstira las piernas.\nRespira." } else { "Look at something far away.\nStretch your legs.\nBreathe." }
+        smart: true, idle_for: MINUTE * 5, tells_idle: false
+        snoozes: true, snooze_for: MINUTE * 3, snooze_limit: 0, skips: false, ends: true, at_once: false
+        has_hours: false, week: first_week()
+        main: RED, text: WHITE, sound: .Gong, volume: 1.0, backdrop: true, opacity: 0.7
+    }
+}
+
+/// `#rrggbb`.
+pub fn Color.text(c: Color) -> str {
+    let out = "#"
+    let digits = "0123456789abcdef"
+    for part in [c.r, c.g, c.b] {
+        let n = (std.num.clamp(part, 0.0, 1.0) * 255.0).round().to_u64()
+        out.push(digits[n / 16..n / 16 + 1])
+        out.push(digits[n % 16..n % 16 + 1])
+    }
+    out
+}
+
+/// `None` when it isn't `#rrggbb`.
+pub fn read_color(text: str) -> Option<Color> {
+    if text.len() != 7 || text.byte(0) != 35 { return .None }
+    let parts: Vec<f64> = []
+    for i in 0..3 {
+        let .Some(high) = digit(text.byte(i * 2 + 1)) else { return .None }
+        let .Some(low) = digit(text.byte(i * 2 + 2)) else { return .None }
+        parts.push((high * 16 + low).to_f64() / 255.0)
+    }
+    .Some(Color { r: parts[0], g: parts[1], b: parts[2] })
+}
+
+priv fn digit(b: u8) -> Option<u64> {
+    let n = b.to_u64()
+    if n >= 48 && n <= 57 { .Some(n - 48) } else if n >= 97 && n <= 102 { .Some(n - 87) } else if n >= 65 && n <= 70 { .Some(n - 55) } else { .None }
+}
+
+/// The shortest and the longest time that can be set.
+pub const LEAST: i64 = 1_000
+pub const LONGEST: i64 = 86_399_000
+/// Less than this is only a pause between two keys.
+pub const LEAST_IDLE: i64 = 10_000
+
+// How they are written: each one is a text with a name
+
+pub const DAYS: [str; 7] = ["hoursMonday", "hoursTuesday", "hoursWednesday", "hoursThursday", "hoursFriday", "hoursSaturday", "hoursSunday"]
+
+/// All settings with their names.
+pub fn Settings.pairs(s: Settings) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = [
+        ("breaks", flag(s.on)), ("offUntil", if s.off_until is .Some(time) { "$time" } else { "" })
+        ("kind", if s.kind == .Popup { "popup" } else { "notification" })
+        ("frequency", seconds(s.every)), ("length", seconds(s.rest)), ("title", s.title.clone()), ("message", s.message.clone())
+        ("smartBreaks", flag(s.smart)), ("idleTime", seconds(s.idle_for)), ("idleNotification", flag(s.tells_idle))
+        ("snooze", flag(s.snoozes)), ("snoozeLength", seconds(s.snooze_for)), ("snoozeLimit", "${s.snooze_limit}")
+        ("skip", flag(s.skips)), ("endEarly", flag(s.ends)), ("startAtOnce", flag(s.at_once)), ("workingHours", flag(s.has_hours))
+        ("mainColor", s.main.text()), ("textColor", s.text.text()), ("sound", s.sound.key()), ("volume", percent(s.volume))
+        ("backdrop", flag(s.backdrop)), ("backdropOpacity", percent(s.opacity))
+    ]
+    for i in 0..DAYS.len() { out.push((DAYS[i].clone(), s.week[i].text())) }
+    out
+}
+
+/// Takes a setting by its name. What can't be understood leaves it as it was.
+pub fn Settings.take(mut s: Settings, name: str, value: str) {
+    match name {
+        "breaks" => { s.on = value != "0" }
+        "offUntil" => {
+            let time = std.num.parse_i64(value) ?? 0
+            s.off_until = if time > 0 { .Some(time) } else { .None }
+        }
+        "kind" => { s.kind = if value == "notification" { .Reminder } else { .Popup } }
+        "frequency" => { s.every = time(value, LEAST) ?? s.every }
+        "length" => { s.rest = time(value, LEAST) ?? s.rest }
+        "title" => { s.title = value.clone() }
+        "message" => { s.message = value.clone() }
+        "smartBreaks" => { s.smart = value != "0" }
+        "idleTime" => { s.idle_for = time(value, LEAST_IDLE) ?? s.idle_for }
+        "idleNotification" => { s.tells_idle = value != "0" }
+        "snooze" => { s.snoozes = value != "0" }
+        "snoozeLength" => { s.snooze_for = time(value, LEAST) ?? s.snooze_for }
+        "snoozeLimit" => { s.snooze_limit = std.num.min(std.num.parse_u64(value) ?? s.snooze_limit, 99) }
+        "skip" => { s.skips = value != "0" }
+        "endEarly" => { s.ends = value != "0" }
+        "startAtOnce" => { s.at_once = value != "0" }
+        "workingHours" => { s.has_hours = value != "0" }
+        "mainColor" => { s.main = read_color(value) ?? s.main }
+        "textColor" => { s.text = read_color(value) ?? s.text }
+        "sound" => { s.sound = read_sound(value) ?? s.sound }
+        "volume" => { s.volume = part(value) ?? s.volume }
+        "backdrop" => { s.backdrop = value != "0" }
+        "backdropOpacity" => { s.opacity = part(value) ?? s.opacity }
+        _ => for i in 0..DAYS.len() { if DAYS[i] == name && read_day(value) is .Some(d) { s.week[i] = d.clone() } }
+    }
+}
+
+priv fn flag(on: bool) -> str { if on { "1" } else { "0" } }
+
+priv fn seconds(time: i64) -> str { "${time / SECOND}" }
+
+priv fn percent(part: f64) -> str { "${(part * 100.0).round().to_u64()}" }
+
+priv fn time(text: str, least: i64) -> Option<i64> {
+    let n = std.num.parse_i64(text) ?? -1
+    if n < 0 || n > LONGEST / SECOND { .None } else { .Some(std.num.max(n * SECOND, least)) }
+}
+
+priv fn part(text: str) -> Option<f64> {
+    let n = std.num.parse_u64(text) ?? 101
+    if n > 100 { .None } else { .Some(n.to_f64() / 100.0) }
+}

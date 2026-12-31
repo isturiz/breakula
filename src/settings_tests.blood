@@ -1,0 +1,72 @@
+namespace breakula
+
+priv fn copy_of(s: Settings) -> Settings {
+    let out = Settings.first(true)
+    for (name, value) in s.pairs() { out.take(name, value) }
+    out
+}
+
+test "settings are read as they were written" {
+    let s = Settings.first(false)
+    assert copy_of(s) == s
+    s.on = false
+    s.off_until = .Some(1_800_000_000)
+    s.kind = .Reminder
+    s.every = HOUR + MINUTE + SECOND
+    s.title = "Zeit für «eine» Pause"
+    s.message = "one\ntwo\n"
+    s.snooze_limit = 3
+    s.main = Color { r: 0.0, g: 0.2, b: 1.0 }
+    s.sound = .Silence
+    s.volume = 0.35
+    s.has_hours = true
+    s.week[6] = Day { on: true, spans: [Span { from: 0, to: 60 }, Span { from: 1320, to: 120 }] }
+    assert copy_of(s) == s
+}
+
+test "what can't be understood changes nothing" {
+    let s = Settings.first(false)
+    let bad: [(str, str); 12] = [
+        ("frequency", "soon"), ("frequency", "-5"), ("frequency", "99999999"), ("length", ""), ("mainColor", "red"), ("mainColor", "#12345g")
+        ("sound", "trumpet"), ("volume", "101"), ("snoozeLimit", "-1"), ("hoursMonday", "1 9-5-3"), ("hoursMonday", "1"), ("nothing", "1")
+    ]
+    for (name, value) in bad { s.take(name, value) }
+    assert s == Settings.first(false)
+}
+
+test "times have limits" {
+    let s = Settings.first(false)
+    s.take("frequency", "0")
+    assert s.every == LEAST
+    s.take("idleTime", "0")
+    assert s.idle_for == LEAST_IDLE
+}
+
+test "colors" {
+    assert read_color("#16a085").unwrap_or(WHITE).text() == "#16a085"
+    assert read_color("#FFFFFF") == .Some(WHITE)
+    assert read_color("ffffff") == .None
+    assert RED.text() == "#8e203a"
+}
+
+priv fn at(day: i64, hour: i64) -> Local { Local { day, second: hour * 3600 } }
+
+test "working hours" {
+    let week = first_week()
+    assert !is_open(week, at(0, 8)) && is_open(week, at(0, 9)) && is_open(week, at(4, 17)) && !is_open(week, at(4, 18)) && !is_open(week, at(5, 12))
+    assert until_turn(week, at(0, 8)) == .Some(3600)
+    assert until_turn(week, at(0, 9)) == .Some(9 * 3600)
+    // From Friday evening to Monday morning.
+    assert until_turn(week, at(4, 18)) == .Some(63 * 3600)
+}
+
+test "hours that go on after midnight" {
+    let week = first_week()
+    for i in 0..7 { week[i].on = false }
+    assert until_turn(week, Local { day: 0, second: 0 }) == .None
+    week[6] = Day { on: true, spans: [Span { from: 1320, to: 120 }] }
+    assert is_open(week, Local { day: 6, second: 23 * 3600 })
+    assert is_open(week, Local { day: 0, second: 3600 })
+    assert !is_open(week, Local { day: 0, second: 7200 })
+    assert until_turn(week, Local { day: 0, second: 3600 }) == .Some(3600)
+}

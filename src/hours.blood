@@ -1,0 +1,77 @@
+/// The hours of the week with breaks.
+namespace breakula
+
+/// A part of a day, in minutes from midnight. When it ends before it begins, it goes on until the next day.
+@derive(Copy, Eq, Show)
+pub struct Span { pub from: i64, pub to: i64 }
+
+@derive(Eq, Show)
+pub struct Day { pub on: bool, pub spans: Vec<Span> }
+
+/// A time of the week. Monday is 0.
+@derive(Copy, Eq, Show)
+pub struct Local { pub day: i64, pub second: i64 }
+
+pub const MOST_SPANS: u64 = 4
+pub const FIRST_SPAN: Span = Span { from: 540, to: 1080 }
+priv const DAY: i64 = 1440
+priv const WEEK: i64 = 10_080
+
+/// From Monday to Friday, nine to six.
+pub fn first_week() -> Vec<Day> { [Day { on: d < 5, spans: [FIRST_SPAN] } for d in 0..7] }
+
+priv fn Span.length(s: Span) -> i64 { if s.to >= s.from { s.to - s.from } else { s.to + DAY - s.from } }
+
+pub fn is_open(week: Vec<Day>, at: Local) -> bool {
+    let now = at.day * DAY * 60 + at.second
+    for d in 0..week.len() {
+        if !week[d].on { continue }
+        for s in week[d].spans {
+            let start = (d.to_i64() * DAY + s.from) * 60
+            // It may have begun on Sunday, which is the end of the week.
+            if (now - start + WEEK * 60) % (WEEK * 60) < s.length() * 60 { return true }
+        }
+    }
+    false
+}
+
+/// The seconds until some hours begin or end. `None` when none ever do.
+pub fn until_turn(week: Vec<Day>, at: Local) -> Option<i64> {
+    let now = at.day * DAY * 60 + at.second
+    let best: Option<i64> = .None
+    for d in 0..week.len() {
+        if !week[d].on { continue }
+        for s in week[d].spans {
+            let start = d.to_i64() * DAY + s.from
+            for edge in [start, start + s.length()] {
+                let left = (edge * 60 - now + WEEK * 120) % (WEEK * 60)
+                let wait = if left == 0 { WEEK * 60 } else { left }
+                best = .Some(std.num.min(best ?? wait, wait))
+            }
+        }
+    }
+    best
+}
+
+/// Written as `1 540-1080 1200-1320`, where the first number says whether the day has breaks.
+pub fn Day.text(d: Day) -> str {
+    let out = if d.on { "1" } else { "0" }
+    for s in d.spans { out.push(" ${s.from}-${s.to}") }
+    out
+}
+
+/// `None` when it isn't one that `Day.text` wrote.
+pub fn read_day(text: str) -> Option<Day> {
+    let parts = text.split(" ")
+    if parts[0] != "0" && parts[0] != "1" { return .None }
+    let spans: Vec<Span> = []
+    for i in 1..parts.len() {
+        let ends = parts[i].split("-")
+        if ends.len() != 2 { return .None }
+        let from = std.num.parse_i64(ends[0]) ?? -1
+        let to = std.num.parse_i64(ends[1]) ?? -1
+        if from < 0 || from >= DAY || to < 0 || to > DAY || spans.len() == MOST_SPANS { return .None }
+        spans.push(Span { from, to })
+    }
+    if spans.is_empty() { .None } else { .Some(Day { on: parts[0] == "1", spans }) }
+}

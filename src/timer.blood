@@ -1,0 +1,239 @@
+/// When to rest. Time comes in, and what to do comes out: nothing here knows of windows or of macOS.
+namespace breakula
+
+pub const SECOND: i64 = 1000
+pub const MINUTE: i64 = 60_000
+pub const HOUR: i64 = 3_600_000
+
+/// How long the bar waits for an answer before it counts down, and how long it counts.
+pub const PATIENCE: i64 = 60_000
+pub const COUNTDOWN: i64 = 60_000
+
+/// `Timer.step` is called at least this often, in case macOS doesn't say that something changed.
+priv const MOST: i64 = 600_000
+/// How often to look whether someone came back.
+priv const PEEK: i64 = 3_000
+
+@derive(Copy, Eq, Show)
+pub enum Phase {
+    Working
+    /// The bar asks whether to begin.
+    Asking { since: i64 }
+    Resting { since: i64, until: i64 }
+}
+
+/// Whether the user turned the breaks off.
+@derive(Copy, Eq, Show)
+pub enum Off {
+    No
+    Until { time: i64 }
+    Always
+}
+
+/// What the timer has to know of the world. All times are in milliseconds.
+@derive(Copy, Eq, Show)
+pub struct Moment {
+    /// A clock that goes on while the Mac sleeps, and that nobody can set.
+    pub now: i64
+    /// One that stops while the Mac sleeps.
+    pub awake: i64
+    /// Since the last key or movement of the mouse.
+    pub idle: i64 = 0
+    /// Whether these are working hours.
+    pub open: bool = true
+    /// How long until that may change.
+    pub turns: Option<i64> = .None
+}
+
+/// What just happened.
+@derive(Copy, Eq, Show)
+pub enum Event {
+    Began
+    Ended
+    /// It's time for a break that is only a notification.
+    Reminded
+    /// The user was away for this long, which was a break too.
+    Rested { away: i64 }
+}
+
+/// What the menu says.
+@derive(Copy, Eq, Show)
+pub enum Status {
+    Next { left: i64 }
+    Asking
+    Resting { left: i64 }
+    Off
+    OffFor { left: i64 }
+    Closed
+}
+
+pub struct Timer {
+    pub phase: Phase
+    pub off: Off
+    /// When the next break begins, while nothing keeps it from beginning.
+    pub due: i64
+    pub snoozes: u64 = 0
+    /// Whether a break was put off or skipped since the last one.
+    pub late: bool = false
+    /// When the last break ended, or the work began.
+    pub rested: i64
+    /// Since when the screen is locked.
+    priv locked: Option<i64> = .None
+    /// Since when nobody is here.
+    priv away: Option<i64> = .None
+    priv last: Moment
+}
+
+pub fn Timer.start(m: Moment, off: Off, s: Settings) -> Timer { Timer { phase: .Working, off, due: m.now + s.every, rested: m.now, last: m } }
+
+/// The work begins now.
+priv fn Timer.restart(mut t: Timer, now: i64, s: Settings) {
+    t.phase = .Working
+    t.due = now + s.every
+    t.snoozes = 0
+    t.late = false
+    t.rested = now
+}
+
+/// Takes the time that went by, and says what happened.
+pub fn Timer.step(mut t: Timer, m: Moment, s: Settings) -> Vec<Event> {
+    let slept = (m.now - t.last.now) - (m.awake - t.last.awake)
+    t.last = m
+    if t.off is .Until { time } && m.now >= time { t.turn_on(m.now, s) }
+    if t.phase is .Resting { until, .. } {
+        if m.now < until { return [] }
+        t.restart(m.now, s)
+        return [.Ended]
+    }
+    if t.phase == .Working && (t.off != .No || !m.open) {
+        t.restart(m.now, s)
+        t.away = .None
+        return []
+    }
+    let out: Vec<Event> = []
+    if t.is_away(m, slept, s) { return out }
+    if t.away is .Some(since) {
+        t.away = .None
+        if s.smart && m.now - since >= s.idle_for {
+            t.restart(m.now, s)
+            out.push(.Rested { away: m.now - since })
+        } else if t.phase is .Asking { .. } {
+            // The bar couldn't be seen, so it begins again.
+            t.phase = .Asking { since: m.now }
+        }
+    }
+    match t.phase {
+        .Working => if m.now >= t.due {
+            if s.kind == .Reminder {
+                t.restart(m.now, s)
+                out.push(.Reminded)
+            } else if s.at_once { out.push(t.begin(m.now, s)) } else { t.phase = .Asking { since: m.now } }
+        }
+        .Asking { since } => if m.now >= since + PATIENCE + COUNTDOWN { out.push(t.begin(m.now, s)) }
+        .Resting { .. } => {}
+    }
+    out
+}
+
+/// Whether nobody is here now. Remembers since when, also when the Mac slept and somebody is back already.
+priv fn Timer.is_away(mut t: Timer, m: Moment, slept: i64, s: Settings) -> bool {
+    if slept >= SECOND * 5 && t.away.is_none() { t.away = .Some(m.now - slept) }
+    let since = if t.locked is .Some(time) { time } else if s.smart && m.idle >= s.idle_for { m.now - m.idle } else { return false }
+    let first = std.num.min(t.away ?? since, since)
+    t.away = .Some(first)
+    // Nothing begins while nobody sees it, and after enough time that was the break.
+    if s.smart && m.now - first >= s.idle_for { t.restart(m.now, s) }
+    true
+}
+
+/// When `step` has to be called again, if nothing happens before.
+pub fn Timer.next(t: Timer, s: Settings) -> i64 {
+    let now = t.last.now
+    if t.phase is .Resting { until, .. } { return next_second(until, now) }
+    if t.phase is .Asking { since } { return if now < since + PATIENCE { since + PATIENCE } else { next_second(since + PATIENCE + COUNTDOWN, now) } }
+    let at = now + MOST
+    if t.off is .Until { time } { return std.num.min(at, time) }
+    if t.off == .Always { return at }
+    if t.last.turns is .Some(left) { at = std.num.min(at, now + left) }
+    if !t.last.open || t.locked.is_some() { return at }
+    if t.away.is_some() { return std.num.min(at, now + PEEK) }
+    at = std.num.min(at, t.due)
+    // The soonest that nobody can have been here for long enough. Looking then finds each time away.
+    if s.smart { at = std.num.min(at, now + std.num.max(s.idle_for - t.last.idle, SECOND)) }
+    std.num.max(at, now)
+}
+
+/// When a countdown to `end` shows another second.
+priv fn next_second(end: i64, now: i64) -> i64 { if now >= end { now } else { end - (end - now - 1) / SECOND * SECOND } }
+
+/// Begins a break, also when they are off.
+pub fn Timer.begin(mut t: Timer, now: i64, s: Settings) -> Event {
+    t.phase = .Resting { since: now, until: now + s.rest }
+    .Began
+}
+
+/// Ends the break before its time.
+pub fn Timer.finish(mut t: Timer, now: i64, s: Settings) -> Option<Event> {
+    if t.phase is .Resting { .. } {
+        t.restart(now, s)
+        return .Some(.Ended)
+    }
+    .None
+}
+
+pub fn Timer.can_snooze(t: Timer, s: Settings) -> bool { s.snoozes && (s.snooze_limit == 0 || t.snoozes < s.snooze_limit) }
+
+pub fn Timer.snooze(mut t: Timer, now: i64, s: Settings) {
+    if t.phase is .Asking { .. } && t.can_snooze(s) {
+        t.phase = .Working
+        t.due = now + s.snooze_for
+        t.snoozes += 1
+        t.late = true
+    }
+}
+
+pub fn Timer.skip(mut t: Timer, now: i64, s: Settings) {
+    if t.phase is .Asking { .. } && s.skips {
+        t.phase = .Working
+        t.due = now + s.every
+        t.snoozes = 0
+        t.late = true
+    }
+}
+
+/// Turns the breaks off, and ends the one that is going on.
+pub fn Timer.turn_off(mut t: Timer, off: Off, now: i64, s: Settings) {
+    t.restart(now, s)
+    t.off = off
+}
+
+pub fn Timer.turn_on(mut t: Timer, now: i64, s: Settings) {
+    if t.off == .No { return }
+    t.off = .No
+    if t.phase == .Working { t.restart(now, s) }
+}
+
+/// The time between breaks is another one now.
+pub fn Timer.retime(mut t: Timer, now: i64, s: Settings) { if t.phase == .Working { t.due = now + s.every } }
+
+pub fn Timer.lock(mut t: Timer, now: i64) { if t.locked.is_none() { t.locked = .Some(now) } }
+
+pub fn Timer.unlock(mut t: Timer) { t.locked = .None }
+
+pub fn Timer.status(t: Timer, m: Moment) -> Status {
+    match t.phase {
+        .Resting { until, .. } => .Resting { left: std.num.max(until - m.now, 0) }
+        .Asking { .. } => .Asking
+        .Working => match t.off {
+            .Always => .Off
+            .Until { time } => .OffFor { left: std.num.max(time - m.now, 0) }
+            .No => if m.open { .Next { left: std.num.max(t.due - m.now, 0) } } else { .Closed }
+        }
+    }
+}
+
+/// What is left of the countdown of the bar, once it counts.
+pub fn Timer.countdown(t: Timer, now: i64) -> Option<i64> {
+    let .Asking { since } = t.phase else { return .None }
+    if now < since + PATIENCE { .None } else { .Some(std.num.max(since + PATIENCE + COUNTDOWN - now, 0)) }
+}
