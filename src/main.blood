@@ -45,6 +45,7 @@ pub fn main() {
         let s = State.open(kit, own_store())
         make_main_menu(kit)
         kit.hearer.listen()
+        stay_on_time()
         s.first_time()
         s.tick()
         Mac.pool_pop(pool)
@@ -363,11 +364,15 @@ pub fn State.menu(s: State) -> Obj needs { Mac } {
 priv fn State.open_menu(s: State) needs { Mac } {
     let .Some(button) = Mac.item_button(s.item) else { return }
     let menu = s.menu()
+    s.pop_up(menu, button)
+    Mac.release(menu)
+}
+
+/// Opens a menu below the icon, and comes back when it's closed.
+pub fn State.pop_up(s: State, menu: Obj, button: Obj) needs { Mac } {
     Mac.set_menu(s.item, .Some(menu))
-    // It comes back when the menu is closed.
     Mac.click(button, .None)
     Mac.set_menu(s.item, .None)
-    Mac.release(menu)
 }
 
 /// The menu of the app at the top of the screen. It's never seen, but macOS looks in it for ⌘V in a text or ⌘W in a window.

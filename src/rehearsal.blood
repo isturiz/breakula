@@ -1,4 +1,6 @@
 /// Goes through breaks and settings with events like those of macOS, in windows that are never shown, and checks what comes out: `blood run breakula.rehearsal.main`. It needs a screen, and touches no settings but its own, which it deletes.
+///
+/// With `--menu` it only opens the menu from its icon for a second.
 namespace breakula.rehearsal
 
 @target(os: "macos")
@@ -18,6 +20,7 @@ extern service Stage {
     @objc("postNotificationName:object:") fn say(center: breakula.Obj, name: breakula.Obj, about: Option<breakula.Obj>)
     @objc("sendAction:to:") fn send(o: breakula.Obj, action: breakula.Selector, to: breakula.Obj) -> bool
     @objc("setDoubleValue:") fn slide(o: breakula.Obj, to: f64)
+    @objc("performSelector:withObject:afterDelay:inModes:") fn later(o: breakula.Obj, what: breakula.Selector, with: Option<breakula.Obj>, seconds: f64, modes: breakula.Obj)
 }
 
 @derive(Copy) @repr(C)
@@ -32,7 +35,8 @@ fn expect(ok: bool, what: str) -> u64 needs { std.sys.Stdio } {
     if ok { 0 } else { 1 }
 }
 
-pub fn main() -> u8 needs { std.sys.Stdio } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let only_menu = std.os.args().contains("--menu")
     let wrong = provide { std.Unsafe } { provide { breakula.Mac, objc.BlockSys, objc.DarwinBlockRuntime, Stage } {
         let pool = breakula.Mac.pool_push()
         defer breakula.Mac.pool_pop(pool)
@@ -42,7 +46,7 @@ pub fn main() -> u8 needs { std.sys.Stdio } {
         breakula.Mac.finish_launching(breakula.app())
         kit.hearer.listen()
         defer Stage.forget(store(), breakula.ns(SUITE))
-        breaks(kit) + menus(kit) + settings(kit) + hours(kit) + news(kit)
+        if only_menu { open_menu(kit) } else { breaks(kit) + menus(kit) + settings(kit) + hours(kit) + news(kit) }
     } }
     if wrong == 0 { 0 } else { 1 }
 }
@@ -184,6 +188,20 @@ fn menus(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.Stdio
     s.obey(.StartNow)
     s.tick()
     wrong + expect(titles(s.menu()).contains(" left||End Break|"), "during a break the menu can end it")
+}
+
+/// Opens the menu as a click on the icon does, and closes it from inside after a second.
+fn open_menu(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.Stdio } {
+    let s = start(kit)
+    settle(mut s)
+    let .Some(button) = breakula.Mac.item_button(s.item) else { return expect(false, "there is an icon") }
+    let modes = breakula.Mac.array_with(breakula.Mac.array_class(), breakula.ns("NSEventTrackingRunLoopMode"))
+    let menu = s.menu()
+    Stage.later(menu, breakula.Mac.selector(c"cancelTracking"), .None, 1.0, modes)
+    let before = breakula.clock_now()
+    s.pop_up(menu, button)
+    let time = breakula.clock_now() - before
+    expect(time >= 900 && time < 5000, "the menu was open for a second ($time ms)")
 }
 
 /// Uses a control as somebody would, after `f` changed it.

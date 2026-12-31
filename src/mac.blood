@@ -102,6 +102,9 @@ pub extern service Mac {
     @objc("localeWithLocaleIdentifier:") fn locale(cls: Obj, id: Obj) -> Obj
     @objc_class("NSTimeZone") fn zone_class() -> Obj
     @objc("timeZoneForSecondsFromGMT:") fn zone(cls: Obj, seconds: i64) -> Obj
+    @objc_class("NSProcessInfo") fn process_class() -> Obj
+    @objc("processInfo") fn process(cls: Obj) -> Obj
+    @objc("beginActivityWithOptions:reason:") fn begin_activity(p: Obj, options: u64, why: Obj) -> Obj
     @objc_class("NSBundle") fn bundle_class() -> Obj
     @objc("mainBundle") fn main_bundle(cls: Obj) -> Obj
     @objc("bundleIdentifier") fn bundle_id(b: Obj) -> Option<Obj>
@@ -406,6 +409,9 @@ pub fn is_locked() -> bool needs { Mac } {
     if Mac.get(d, ns("CGSSessionScreenIsLocked")) is .Some(on) && Mac.truth(on) { return true }
     if Mac.get(d, ns("kCGSSessionOnConsoleKey")) is .Some(on) { !Mac.truth(on) } else { false }
 }
+
+/// Keeps macOS from slowing down the clock of an app that shows no window. The Mac can still sleep.
+pub fn stay_on_time() needs { Mac } { let _ = Mac.retain(Mac.begin_activity(Mac.process(Mac.process_class()), 0x00ef_ffff, ns("Breaks begin on time"))) }
 
 /// Where this app keeps its settings.
 pub fn own_store() -> Obj needs { Mac } { Mac.standard_defaults(Mac.defaults_class()) }
