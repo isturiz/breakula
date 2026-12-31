@@ -12,6 +12,8 @@
 
 </div>
 
+https://github.com/user-attachments/assets/83d37f11-9d17-4341-bf5f-ad5e0a1e8560
+
 Breakula lives in the menu bar and reminds you to rest. It's written in
 [Blood](https://github.com/anomalyco/blood), all of it: there is no Objective-C or Swift in here. The app takes
 less than half a megabyte.
