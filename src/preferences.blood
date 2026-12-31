@@ -245,7 +245,7 @@ priv fn Page.general(mut p: Page, s: Settings) needs { Mac } {
     p.choice(k.say("Text", "Texto"), .RandomText, [k.say("Fixed", "Fijo"), k.say("Random", "Aleatorio")], if s.random { 1 } else { 0 }, LEFT, third - 24.0)
     p.choice(k.say("Language of the text", "Idioma del texto"), .TextLanguage, LANGUAGE_NAMES.to_vec(), if s.spanish { 1 } else { 0 }, LEFT + third, third - 24.0)
     p.y += 66.0
-    if s.random { p.note(k.say("Each break says something different, and your fixed text is kept.", "Cada pausa dice algo distinto, y tu texto fijo se conserva.")) } else { p.text(s) }
+    if s.random { p.note(k.say("Each break says something different. To write your own text, choose Fixed.", "Cada pausa dice algo distinto. Para escribir tu propio texto, elige Fijo.")) } else { p.text(s) }
     p.end(breaks)
 
     let smart = p.begin(k.say("Smart Breaks", "Pausas inteligentes"), .Some((.SmartOn, s.smart)))

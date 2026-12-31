@@ -5,7 +5,7 @@ namespace breakula
 @derive(Eq, Show)
 pub struct Idea { pub english: (str, str), pub spanish: (str, str) }
 
-/// The first one is what breaks say until the user changes it.
+/// The first one is the fixed text until the user changes it.
 pub const IDEAS: [Idea; 34] = [
     Idea { english: ("Time for a break.", "Look at something far away.\nStretch your legs.\nBreathe."), spanish: ("Hora de una pausa.", "Mira a lo lejos.\nEstira las piernas.\nRespira.") }
     // Calm ones

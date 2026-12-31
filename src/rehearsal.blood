@@ -48,7 +48,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         breakula.Mac.finish_launching(breakula.app())
         kit.hearer.listen()
         defer Stage.forget(store(), breakula.ns(SUITE))
-        if only_menu { open_menu(kit) } else { breaks(kit) + menus(kit) + openings(kit) + settings(kit) + hours(kit) + news(kit) }
+        if only_menu { open_menu(kit) } else { breaks(kit) + menus(kit) + openings(kit) + settings(kit) + older(kit) + hours(kit) + news(kit) }
     } }
     if wrong == 0 { 0 } else { 1 }
 }
@@ -346,6 +346,9 @@ fn settings(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.St
     let s = start(kit)
     s.obey(.Preferences)
     let wrong = expect(s.preferences.is_some(), "the settings open")
+    wrong += expect(s.settings.random && !shows_text(s), "the text is random at first")
+    use_control(mut s, .RandomText) { o => breakula.Mac.choose(o, 0) }
+    wrong += expect(!s.settings.random && shows_text(s), "and can be written once it's fixed")
     use_control(mut s, .Every) { o => breakula.Mac.set_date(o, breakula.Mac.date_at(breakula.Mac.date_class(), 5400.0)) }
     wrong += expect(s.settings.every == breakula.MINUTE * 90, "the frequency is an hour and a half")
     wrong += expect(read_menu(s).starts_with("|Next break in 1 h 30 min|"), "and the countdown begins again with it")
@@ -460,6 +463,20 @@ fn settings(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.St
     wrong += expect(read_menu(s).starts_with("|Next break in ") && breakula.own_language(store()) == .Some(false), "it speaks English again")
     use_control(mut s, .AppLanguage) { o => breakula.Mac.choose(o, 0) }
     wrong + expect(breakula.in_spanish(store()) == before && s.kit.spanish == before, "or what macOS speaks")
+}
+
+/// Settings of a version where the text couldn't be random.
+fn older(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.Stdio } {
+    let (title, message) = breakula.IDEAS[3].spanish
+    Stage.forget(store(), breakula.ns(SUITE))
+    breakula.Mac.put(store(), breakula.ns(title), breakula.ns("title"))
+    breakula.Mac.put(store(), breakula.ns(message), breakula.ns("message"))
+    let wrong = expect(start(kit).settings.random, "with one of our texts it's random after an update")
+    breakula.Mac.put(store(), breakula.ns("Drink water."), breakula.ns("title"))
+    let s = start(kit)
+    wrong += expect(!s.settings.random && s.settings.title == "Drink water.", "but a text of the user is still what breaks say")
+    breakula.Mac.put(store(), breakula.ns("1"), breakula.ns("randomMessage"))
+    wrong + expect(start(kit).settings.random, "unless they chose random")
 }
 
 /// Whether the window has the title and the message of the settings.

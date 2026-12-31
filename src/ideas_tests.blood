@@ -13,7 +13,7 @@ test "ideas fit on a card, and each is there once" {
     }
 }
 
-test "at first a break says the first idea" { for spanish in [false, true] { assert Settings.first(spanish).idea() == .Some(0) } }
+test "the fixed text is the first idea at first" { for spanish in [false, true] { assert Settings.first(spanish).idea() == .Some(0) } }
 
 test "all ideas come before one comes again" (seed: u64) {
     let s = Settings.first(false)
@@ -46,7 +46,7 @@ test "a text of the user stays while others are said" {
     let s = Settings.first(false)
     let d = Deck.open(1)
     s.title = "Drink something"
-    s.random = true
+    assert s.random
     d.speak(mut s, true)
     assert s.spanish && s.title == "Drink something" && !d.can_go_back()
     let i = d.take(.None)
@@ -59,6 +59,7 @@ test "what the user wrote can come back" {
     let s = Settings.first(false)
     let d = Deck.open(1)
     assert !d.can_go_back()
+    s.random = false
     s.title = "Drink something"
     d.draw(mut s)
     d.speak(mut s, true)

@@ -63,7 +63,7 @@ one, two or four hours, the rest of the day, or until you turn them on.
 | | |
 |---|---|
 | **General** | how often breaks come and how long they last; a window or only a notification |
-| | what they say: always the same or something different each time, and in which language |
+| | what they say: something different each time or always the same, and in which language |
 | | a button that writes another title and message, for when you run out of ideas |
 | | how long you have to be away for it to count as a break, and whether to be told |
 | | how long a snooze is, and how many a break can have |

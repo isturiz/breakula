@@ -485,6 +485,8 @@ pub fn Settings.load(store: Obj, spanish: bool) -> Settings needs { Mac } {
     let s = Settings.first(spanish)
     let names = [name.clone() for (name, _) in s.pairs()]
     for name in names { if Mac.setting(store, ns(name)) is .Some(value) { s.take(name, text_of(value)) } }
+    // Who wrote a text of their own before it could be random still sees it.
+    if Mac.setting(store, ns("randomMessage")).is_none() && s.idea().is_none() { s.random = false }
     s
 }
 
