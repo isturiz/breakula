@@ -67,11 +67,15 @@ fn start(kit: breakula.Kit) -> breakula.State needs { Rehearsing, std.Unsafe } {
     s
 }
 
-/// Handles what is in the queue of events.
+/// Handles what is in the queue of events, until nothing comes for a while. macOS puts its own events there too, sometimes many.
 fn settle(mut s: breakula.State) needs { Rehearsing, std.Unsafe } {
-    for _ in 0..12 {
-        s.next = breakula.clock_now() + 5
+    let quiet = 0u64
+    for _ in 0..1000 {
+        let before = breakula.clock_now()
+        s.next = before + 5
         let _ = breakula.turn(mut s)
+        if breakula.clock_now() - before >= 4 { quiet += 1 }
+        if quiet == 12 { break }
     }
     s.tick()
 }
