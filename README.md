@@ -73,13 +73,16 @@ one, two or four hours, the rest of the day, or until you turn them on.
 | **Working Hours** | the hours of each day with breaks, up to four spans; they can go on after midnight |
 | **Customization** | the colors, the sound and its volume, and how much of the screen can be seen behind a break |
 | **System** | whether it opens at login, which it does from the first time that you open it; the language of the app |
+| **Labs** | experiments, off until you turn them on: breaks can wait for videos and games in full screen, and for apps that you choose |
 
 Breakula speaks English and Spanish. It follows macOS unless you choose one, and what a break says can be in the
 other one.
 
 Breakula never uses the network, and needs no permission except the one for notifications, if you want them.
 macOS tells it whether an app uses the microphone, which is what counts as a call, and how long ago you pressed
-a key. It never hears you, and doesn't know which key it was.
+a key. It never hears you, and doesn't know which key it was. If you turn on something in Labs, it also asks which
+app is in front, whether that is a game, and whether it keeps the screen on, as apps do while they play a video.
+Where the windows are tells it what is in full screen. It doesn't read their titles, and never knows what you watch.
 
 ## Build
 

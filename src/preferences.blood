@@ -12,6 +12,8 @@ pub struct Preferences {
     priv tabs: Obj
     priv scroller: Obj
     priv page: Page
+    /// The panel where apps are chosen, since it was opened for the first time.
+    priv chooser: Option<Obj> = .None
 }
 
 priv const WIDTH: f64 = 600.0
@@ -34,6 +36,8 @@ priv struct Page {
     y: f64 = 20.0
     fields: Vec<(Command, Obj)> = []
     hours: Vec<(HourField, Obj)> = []
+    /// What takes each app off the list.
+    apps: Vec<Obj> = []
     /// Texts that say what a slider is at.
     numbers: Vec<(Command, Obj)> = []
     /// What has the colors of the break, which change while they are chosen.
@@ -390,6 +394,50 @@ priv fn Page.system(mut p: Page) needs { Mac } {
     p.end(language)
 }
 
+/// What is being tried. Its settings already have the names that they'll keep, so that a feature that stays only moves to another tab.
+priv fn Page.labs(mut p: Page, s: Settings) needs { Mac } {
+    let k = p.kit
+    p.note(k.say("Experiments. They are off until you turn them on, and may change or go away.", "Experimentos. Están desactivados hasta que los actives, y pueden cambiar o desaparecer."))
+    let videos = p.begin(k.say("Full-Screen Videos", "Vídeos a pantalla completa"), .Some((.WaitsForVideos, s.videos)))
+    p.y -= 6.0
+    p.note(k.say("Breaks wait until the video ends or you pause it. Watching one, also in a window, no longer counts as time away from the Mac.", "Las pausas esperan a que el vídeo termine o lo pauses. Ver uno, también en una ventana, deja de contar como tiempo lejos del Mac."))
+    p.end(videos)
+    let games = p.begin(k.say("Full-Screen Games", "Juegos a pantalla completa"), .Some((.WaitsForGames, s.games)))
+    p.y -= 6.0
+    p.note(k.say("Breaks wait until you leave the game. Playing with a controller doesn't count as time away from the Mac.", "Las pausas esperan a que dejes el juego. Jugar con un mando no cuenta como tiempo lejos del Mac."))
+    p.end(games)
+    let apps = p.begin(k.say("Apps That Aren't Interrupted", "Apps que no se interrumpen"), .Some((.WaitsForApps, s.waits_for_apps)))
+    p.y -= 6.0
+    p.note(k.say("Breaks wait while one of these is in front. Leaving the Mac still counts as a break.", "Las pausas esperan mientras una de estas está delante. Alejarte del Mac sigue contando como pausa."))
+    for i in 0..s.apps.len() { p.app(s.apps[i], i) }
+    let .Some(plus) = Mac.symbol(Mac.image_class(), ns("plus"), .None) else { return }
+    let add = Mac.full_button(Mac.button_class(), ns(k.say("Add Apps…", "Añadir apps…")), plus, k.hearer.target, k.hearer.action)
+    let _ = p.add(add, Rect { x: LEFT, y: p.y, w: Mac.natural_size(add).w.ceil() + 8.0, h: 28.0 })
+    p.wire(add, .AddApps)
+    p.y += 40.0
+    p.end(apps)
+}
+
+/// An app on the list, with a button that takes it off.
+priv fn Page.app(mut p: Page, id: str, i: u64) needs { Mac } {
+    let name = id.clone()
+    if describe_app(id) is .Some(known) {
+        name = known.0
+        let _ = p.add(Mac.picture(Mac.picture_class(), known.1), Rect { x: LEFT, y: p.y, w: FIELD, h: FIELD })
+    }
+    let _ = p.label(name, LEFT + FIELD + 8.0, p.y + 4.0, INNER - FIELD - 50.0)
+    let says = p.kit.say("Remove $name", "Quitar $name")
+    if Mac.symbol(Mac.image_class(), ns("minus"), .Some(ns(says))) is .Some(minus) {
+        let o = Mac.image_button(Mac.button_class(), minus, p.kit.hearer.target, p.kit.hearer.action)
+        Mac.set_bordered(o, false)
+        Mac.set_tip(o, ns(says))
+        Mac.set_tag(o, app_number(i))
+        let _ = p.add(o, Rect { x: LEFT + INNER - 26.0, y: p.y, w: 26.0, h: FIELD })
+        p.apps.push(o)
+    }
+    p.y += 36.0
+}
+
 priv fn reset_title(k: Kit) -> str { k.say("Reset Colors", "Restaurar colores") }
 
 /// Shows the colors of the break on the group where they are chosen.
@@ -417,7 +465,7 @@ pub fn Preferences.open(kit: Kit, store: Obj, s: Settings) -> Preferences needs 
     let _ = put_in(root, heading, Rect { x: SIDE, y: 16.0, w: 300.0, h: 32.0 })
     let tabs = Mac.make(Mac.tabs_class())
     defer Mac.release(tabs)
-    Mac.set_tab_count(tabs, 4)
+    Mac.set_tab_count(tabs, 5)
     Mac.set_tab_widths(tabs, 2)
     Mac.select_tab(tabs, 0)
     Mac.set_target(tabs, kit.hearer.target)
@@ -443,7 +491,7 @@ pub fn Preferences.open(kit: Kit, store: Obj, s: Settings) -> Preferences needs 
 /// Writes what is outside of the tabs.
 priv fn Preferences.name_all(p: Preferences) needs { Mac } {
     Mac.set_text(p.heading, ns(p.kit.say("Settings", "Ajustes")))
-    let names = if p.kit.spanish { ["General", "Horario laboral", "Personalización", "Sistema"] } else { ["General", "Working Hours", "Customization", "System"] }
+    let names = if p.kit.spanish { ["General", "Horario laboral", "Personalización", "Sistema", "Labs"] } else { ["General", "Working Hours", "Customization", "System", "Labs"] }
     for i in 0..names.len() { Mac.set_tab(p.tabs, ns(names[i]), i.to_i64()) }
 }
 
@@ -463,6 +511,7 @@ priv fn Preferences.rebuild(mut p: Preferences, s: Settings, scrolled: f64) need
         1 => page.working_hours(s)
         2 => page.customization(s)
         3 => page.system()
+        4 => page.labs(s)
         _ => page.general(s)
     }
     Mac.set_size(view, Size { w: WIDTH, h: std.num.max(page.y + 4.0, HEIGHT - TOP) })
@@ -528,6 +577,9 @@ pub fn Preferences.read(p: Preferences, c: Command, mut s: Settings) needs { Mac
             .WaitsForCalls => { s.calls = is_on(o) }
             .WaitsForTyping => { s.types = is_on(o) }
             .KeepsCountdown => { s.keeps = is_on(o) }
+            .WaitsForVideos => { s.videos = is_on(o) }
+            .WaitsForGames => { s.games = is_on(o) }
+            .WaitsForApps => { s.waits_for_apps = is_on(o) }
             .HoursOn => { s.has_hours = is_on(o) }
             .MainColor => { s.main = color_in(o, s.main) }
             .TextColor => { s.text = color_in(o, s.text) }
@@ -580,6 +632,26 @@ pub fn Preferences.change_text(mut p: Preferences, c: Command, mut s: Settings) 
 pub fn Preferences.read_login(p: Preferences) -> bool needs { Mac } {
     for (known, o) in p.page.fields { if known == .AtLogin { return is_on(o) } }
     false
+}
+
+/// Lets the user choose apps in a panel of macOS. The answer comes as a command.
+pub fn Preferences.ask_for_apps(mut p: Preferences) needs { Everything } {
+    let c = p.chooser ?? Mac.retain(Mac.chooser(Mac.chooser_class()))
+    p.chooser = .Some(c)
+    Mac.set_folder(c, Mac.place(Mac.place_class(), ns("/Applications")))
+    if Mac.kind_of_file(Mac.kinds_class(), ns("com.apple.application-bundle")) is .Some(kind) { Mac.set_kinds(c, Mac.array_with(Mac.array_class(), kind)) }
+    Mac.allow_many(c, true)
+    Mac.set_prompt(c, ns(p.kit.say("Add", "Añadir")))
+    let done = Mac.on_answer() { answer => if answer == 1 { tell(Command.AppsChosen.number()) } }
+    Mac.ask_on(c, p.window, done)
+    objc.once_block_release(move done)
+}
+
+/// Adds the apps that were chosen there.
+pub fn Preferences.read_apps(p: Preferences, mut s: Settings) needs { Mac } {
+    let .Some(c) = p.chooser else { return }
+    let places = Mac.chosen_places(c)
+    for i in 0..Mac.count(places) { if Mac.bundle_at(Mac.bundle_class(), Mac.at(places, i)) is .Some(b) && Mac.bundle_id(b) is .Some(id) { s.add_app(text_of(id)) } }
 }
 
 /// Takes what was changed in the working hours.

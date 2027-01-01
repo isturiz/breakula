@@ -47,6 +47,12 @@ pub struct Settings {
     /// Whether breaks wait for a call to end, and for the user to stop typing.
     pub calls: bool
     pub types: bool
+    /// Whether they wait for videos and for games in full screen, and for the apps that are listed.
+    pub videos: bool
+    pub games: bool
+    pub waits_for_apps: bool
+    /// Those apps, by the identifiers that macOS knows them by.
+    pub apps: Vec<str>
     /// Whether the countdown goes on while the app is closed.
     pub keeps: bool
     pub has_hours: bool
@@ -67,6 +73,7 @@ pub fn Settings.first(spanish: bool) -> Settings {
         random: true, title: title.clone(), message: message.clone(), spanish
         smart: true, idle_for: MINUTE * 5, tells_idle: false
         snoozes: true, snooze_for: MINUTE * 3, snooze_limit: 0, skips: false, ends: true, at_once: false, calls: true, types: true, keeps: true
+        videos: false, games: false, waits_for_apps: false, apps: []
         has_hours: false, week: first_week()
         main: RED, text: WHITE, sound: .Gong, volume: 1.0, backdrop: true, opacity: 0.7
     }
@@ -122,6 +129,7 @@ pub fn Settings.pairs(s: Settings) -> Vec<(str, str)> {
         ("snooze", flag(s.snoozes)), ("snoozeLength", seconds(s.snooze_for)), ("snoozeLimit", "${s.snooze_limit}")
         ("skip", flag(s.skips)), ("endEarly", flag(s.ends)), ("startAtOnce", flag(s.at_once))
         ("waitForCalls", flag(s.calls)), ("waitForTyping", flag(s.types)), ("keepCountdown", flag(s.keeps)), ("workingHours", flag(s.has_hours))
+        ("waitForVideos", flag(s.videos)), ("waitForGames", flag(s.games)), ("waitForApps", flag(s.waits_for_apps)), ("appsToWaitFor", std.text.join(s.apps, " "))
         ("mainColor", s.main.text()), ("textColor", s.text.text()), ("sound", s.sound.key()), ("volume", hundredths(s.volume))
         ("backdrop", flag(s.backdrop)), ("backdropOpacity", hundredths(s.opacity))
     ]
@@ -156,6 +164,13 @@ pub fn Settings.take(mut s: Settings, name: str, value: str) {
         "waitForCalls" => { s.calls = value != "0" }
         "waitForTyping" => { s.types = value != "0" }
         "keepCountdown" => { s.keeps = value != "0" }
+        "waitForVideos" => { s.videos = value != "0" }
+        "waitForGames" => { s.games = value != "0" }
+        "waitForApps" => { s.waits_for_apps = value != "0" }
+        "appsToWaitFor" => {
+            s.apps = []
+            for id in value.split(" ") { s.add_app(id) }
+        }
         "workingHours" => { s.has_hours = value != "0" }
         "mainColor" => { s.main = read_color(value) ?? s.main }
         "textColor" => { s.text = read_color(value) ?? s.text }
@@ -166,6 +181,9 @@ pub fn Settings.take(mut s: Settings, name: str, value: str) {
         _ => for i in 0..DAYS.len() { if DAYS[i] == name && read_day(value) is .Some(d) { s.week[i] = d.clone() } }
     }
 }
+
+/// Adds an app to those that breaks wait for, unless it's there or has no identifier.
+pub fn Settings.add_app(mut s: Settings, id: str) { if !id.is_empty() && !id.contains(" ") && !s.apps.contains(id) { s.apps.push(id.clone()) } }
 
 priv fn flag(on: bool) -> str { if on { "1" } else { "0" } }
 

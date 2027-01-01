@@ -47,6 +47,11 @@ pub enum Command {
     WaitsForCalls
     WaitsForTyping
     KeepsCountdown
+    WaitsForVideos
+    WaitsForGames
+    WaitsForApps
+    AddApps
+    AppsChosen
     HoursOn
     MainColor
     TextColor
@@ -61,10 +66,11 @@ pub enum Command {
 }
 
 /// All of them. The number of a command is its place here, and 0 is none.
-pub const COMMANDS: [Command; 53] = [
+pub const COMMANDS: [Command; 58] = [
     .StartNow, .Snooze, .Skip, .EndRest, .TurnOn, .Off30, .Off60, .Off120, .Off240, .OffToday, .OffAlways, .Preferences, .About, .Quit
     .Woke, .Locked, .Unlocked, .ScreensChanged, .TextChanged, .MayNotify, .MayNotNotify
     .Tab, .BreaksOn, .KindOfBreak, .Every, .Rest, .SmartOn, .IdleFor, .TellsIdle, .RandomText, .OtherText, .LastText, .TextLanguage, .SnoozesOn, .SnoozeFor, .SnoozeLimit, .SkipsOn, .EndsOn, .AtOnce, .WaitsForCalls, .WaitsForTyping, .KeepsCountdown
+    .WaitsForVideos, .WaitsForGames, .WaitsForApps, .AddApps, .AppsChosen
     .HoursOn, .MainColor, .TextColor, .FirstColors, .ChooseSound, .TrySound, .Volume, .BackdropOn, .Opacity, .AtLogin, .AppLanguage
 ]
 
@@ -98,6 +104,13 @@ pub fn HourField.from_number(n: i64) -> Option<HourField> {
     if left < 0 || left >= 700 || left % 10 >= 6 { return .None }
     .Some(HourField { day: (left / 100).to_u64(), span: (left / 10 % 10).to_u64(), part: PARTS[(left % 10).to_u64()] })
 }
+
+/// The button that takes an app off the list has its place there, after the numbers of all hours.
+priv const APPS: i64 = 2000
+
+pub fn app_number(i: u64) -> i64 { APPS + i.to_i64() }
+
+pub fn app_from_number(n: i64) -> Option<u64> { if n >= APPS { .Some((n - APPS).to_u64()) } else { .None } }
 
 /// An event of our own, with a number in its data.
 priv const OWN_EVENT: u64 = 15

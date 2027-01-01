@@ -1,0 +1,55 @@
+namespace breakula
+
+priv const SCREEN: Rect = Rect { x: 0.0, y: 0.0, w: 1512.0, h: 982.0 }
+/// All of it but the menu bar, which is as high as the notch.
+priv const BELOW: Rect = Rect { x: 0.0, y: 33.0, w: 1512.0, h: 949.0 }
+priv const BROWSER: i32 = 1
+priv const SYSTEM: i32 = 2
+
+priv fn at_right(r: Rect) -> Rect { Rect { x: r.x + 1512.0, ..r } }
+
+priv fn pane(process: i32, layer: i32, place: Rect) -> Pane { Pane { process, layer, place } }
+
+/// What macOS 27 has on a screen besides the apps, as it was seen with a film in full screen and without it.
+priv fn behind(full: bool) -> Vec<Pane> {
+    let out = [pane(SYSTEM, 24, Rect { h: 33.0, ..SCREEN }), pane(SYSTEM, -2_147_483_624, SCREEN), pane(SYSTEM, -2_147_483_626, SCREEN)].to_vec()
+    if !full { for layer in DESKTOP { out.push(pane(SYSTEM, layer, SCREEN)) } }
+    out
+}
+
+priv fn sizes() -> Vec<Size> { [Size { w: 1512.0, h: 982.0 }] }
+
+test "a window that only fills the screen isn't in full screen" {
+    let all = behind(false)
+    all.push(pane(BROWSER, 0, BELOW))
+    assert !is_full(BROWSER, all, sizes())
+}
+
+test "a film in full screen has no desktop behind" {
+    let all = behind(true)
+    // The bar of the browser comes down over it.
+    all.push(pane(BROWSER, 0, Rect { h: 68.0, ..BELOW }))
+    all.push(pane(BROWSER, 0, BELOW))
+    assert is_full(BROWSER, all, sizes())
+}
+
+test "a game can cover the screen with the desktop still behind" {
+    let all = behind(false)
+    all.push(pane(BROWSER, 0, SCREEN))
+    assert is_full(BROWSER, all, sizes())
+}
+
+test "only the screen of the app matters" {
+    // A film in full screen on the first screen, and a desktop on the second one.
+    let all = behind(true)
+    for layer in DESKTOP { all.push(pane(SYSTEM, layer, at_right(SCREEN))) }
+    let here = all.clone()
+    here.push(pane(BROWSER, 0, BELOW))
+    assert is_full(BROWSER, here, sizes())
+    all.push(pane(BROWSER, 0, at_right(BELOW)))
+    assert !is_full(BROWSER, all, sizes())
+}
+
+test "an app without windows isn't in full screen" {
+    assert !is_full(BROWSER, behind(true), sizes()) && !is_full(BROWSER, [], [])
+}

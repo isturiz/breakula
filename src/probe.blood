@@ -63,8 +63,9 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } 
         snap(breakula.Mac.content(breakula.Bar.tell(kit, screen, s, s.title, s.message).window), "$folder/bar-told.png")
 
         s.week[1].spans.push(breakula.Span { from: 1200, to: 1320 })
+        s.apps = ["com.apple.Chess", "com.apple.QuickTimePlayerX", "com.example.gone"]
         let p = breakula.Preferences.open(kit, breakula.own_store(), s)
-        for (tab, name) in [(0i64, "general"), (1, "hours"), (2, "customization"), (3, "system")] {
+        for (tab, name) in [(0i64, "general"), (1, "hours"), (2, "customization"), (3, "system"), (4, "labs")] {
             breakula.Mac.select_tab(p.tabs, tab)
             p.turn_page(s)
             snap(breakula.Mac.content(p.window), "$folder/settings-$name.png")

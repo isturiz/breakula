@@ -86,6 +86,14 @@ pub extern service Mac {
     fn session() -> Option<Obj> = "CGSessionCopyCurrentDictionary"
     fn audio_size(o: u32, about: AudioAddress, more: u32, with: u64, mut size: u32) -> i32 = "AudioObjectGetPropertyDataSize"
     fn audio_read(o: u32, about: AudioAddress, more: u32, with: u64, mut size: u32, @ptr mut out: [u32]) -> i32 = "AudioObjectGetPropertyData"
+
+    // The app in front, and what keeps the screen on
+    @objc("frontmostApplication") fn front_app(workspace: Obj) -> Option<Obj>
+    @objc("processIdentifier") fn process_id(app: Obj) -> i32
+    @objc("bundleURL") fn place_of(app: Obj) -> Option<Obj>
+    fn windows(which: u32, than: u32) -> Option<Obj> = "CGWindowListCopyWindowInfo"
+    fn awake_for(mut out: u64) -> i32 = "IOPMCopyAssertionsByProcess"
+
     @objc_class("NSDate") fn date_class() -> Obj
     @objc("dateWithTimeIntervalSinceNow:") fn later(cls: Obj, seconds: f64) -> Obj
     @objc("dateWithTimeIntervalSinceReferenceDate:") fn date_at(cls: Obj, seconds: f64) -> Obj
@@ -96,6 +104,8 @@ pub extern service Mac {
     @objc("objectAtIndex:") fn at(list: Obj, i: u64) -> Obj
     @objc("objectForKey:") fn get(d: Obj, key: Obj) -> Option<Obj>
     @objc("boolValue") fn truth(n: Obj) -> bool
+    @objc("intValue") fn whole(n: Obj) -> i32
+    @objc("numberWithInt:") fn whole_number(cls: Obj, n: i32) -> Obj
     @objc_class("NSArray") fn array_class() -> Obj
     @objc("arrayWithObject:") fn array_with(cls: Obj, item: Obj) -> Obj
     @objc_class("NSMutableDictionary") fn dictionary_class() -> Obj
@@ -113,6 +123,8 @@ pub extern service Mac {
     @objc("beginActivityWithOptions:reason:") fn begin_activity(p: Obj, options: u64, why: Obj) -> Obj
     @objc_class("NSBundle") fn bundle_class() -> Obj
     @objc("mainBundle") fn main_bundle(cls: Obj) -> Obj
+    @objc("bundleWithURL:") fn bundle_at(cls: Obj, place: Obj) -> Option<Obj>
+    @objc("objectForInfoDictionaryKey:") fn bundle_says(b: Obj, key: Obj) -> Option<Obj>
     @objc("bundleIdentifier") fn bundle_id(b: Obj) -> Option<Obj>
     @objc("bundlePath") fn bundle_path(b: Obj) -> Obj
     @objc_class("NSUserDefaults") fn defaults_class() -> Obj
@@ -302,6 +314,29 @@ pub extern service Mac {
     @objc("undoManager") fn undoer(o: Obj) -> Option<Obj>
     @objc("removeAllActions") fn forget_all(undoer: Obj)
 
+    // Apps that the user chooses
+    @objc("URLForApplicationWithBundleIdentifier:") fn app_place(workspace: Obj, id: Obj) -> Option<Obj>
+    @objc("iconForFile:") fn icon_of(workspace: Obj, path: Obj) -> Obj
+    @objc("path") fn path(place: Obj) -> Obj
+    @objc_class("NSFileManager") fn files_class() -> Obj
+    @objc("defaultManager") fn files(cls: Obj) -> Obj
+    @objc("displayNameAtPath:") fn shown_name(files: Obj, path: Obj) -> Obj
+    @objc_class("NSURL") fn place_class() -> Obj
+    @objc("fileURLWithPath:") fn place(cls: Obj, path: Obj) -> Obj
+    @objc_class("NSImageView") fn picture_class() -> Obj
+    @objc("imageViewWithImage:") fn picture(cls: Obj, image: Obj) -> Obj
+    @objc_class("NSOpenPanel") fn chooser_class() -> Obj
+    @objc("openPanel") fn chooser(cls: Obj) -> Obj
+    @objc("setDirectoryURL:") fn set_folder(chooser: Obj, place: Obj)
+    @objc_class("UTType") fn kinds_class() -> Obj
+    @objc("typeWithIdentifier:") fn kind_of_file(cls: Obj, id: Obj) -> Option<Obj>
+    @objc("setAllowedContentTypes:") fn set_kinds(chooser: Obj, kinds: Obj)
+    @objc("setAllowsMultipleSelection:") fn allow_many(chooser: Obj, on: bool)
+    @objc("setPrompt:") fn set_prompt(chooser: Obj, text: Obj)
+    @objc("URLs") fn chosen_places(chooser: Obj) -> Obj
+    @objc_block("once") fn on_answer(f: i64 -> ()) -> objc.OnceBlock<fn(i64) -> ()>
+    @objc("beginSheetModalForWindow:completionHandler:") fn ask_on(chooser: Obj, w: Obj, done: objc.OnceBlock<fn(i64) -> ()>)
+
     // Menu bar
     @objc_class("NSStatusBar") fn bar_class() -> Obj
     @objc("systemStatusBar") fn system_bar(cls: Obj) -> Obj
@@ -455,6 +490,72 @@ pub fn is_on_call() -> bool needs { Mac } {
         if Mac.audio_read(list[i], listens, 0, 0, mut four, mut on) == 0 && on[0] != 0 { return true }
     }
     false
+}
+
+/// What macOS says of the app in front. It needs no permission, and doesn't say what the app shows.
+pub fn front() -> Front needs { Mac } {
+    let f = Front {}
+    let .Some(one) = Mac.front_app(Mac.workspace(Mac.workspace_class())) else { return f }
+    f.full = is_full(Mac.process_id(one), panes(), screen_sizes())
+    f.plays = keeps_screen_on(Mac.process_id(one))
+    if Mac.bundle_id(one) is .Some(id) { f.id = text_of(id) }
+    if Mac.place_of(one) is .Some(place) && Mac.bundle_at(Mac.bundle_class(), place) is .Some(b) {
+        // The kinds of games end like this too, such as `public.app-category.puzzle-games`.
+        if Mac.bundle_says(b, ns("LSApplicationCategoryType")) is .Some(kind) { f.game = text_of(kind).ends_with("games") }
+        if Mac.bundle_says(b, ns("LSSupportsGameMode")) is .Some(on) { f.game = f.game || Mac.truth(on) }
+    }
+    f
+}
+
+/// Where the windows are that can be seen now, of all apps. Their titles would need a permission, and aren't read.
+priv fn panes() -> Vec<Pane> needs { Mac } {
+    let out: Vec<Pane> = []
+    let .Some(all) = Mac.windows(1, 0) else { return out }
+    defer Mac.release_cf(all)
+    for i in 0..Mac.count(all) {
+        let w = Mac.at(all, i)
+        let (.Some(process), .Some(layer), .Some(place)) = (Mac.get(w, ns("kCGWindowOwnerPID")), Mac.get(w, ns("kCGWindowLayer")), Mac.get(w, ns("kCGWindowBounds"))) else { continue }
+        out.push(Pane { process: Mac.whole(process), layer: Mac.whole(layer), place: Rect { x: measure(place, "X"), y: measure(place, "Y"), w: measure(place, "Width"), h: measure(place, "Height") } })
+    }
+    out
+}
+
+priv fn measure(place: Obj, name: str) -> f64 needs { Mac } { if Mac.get(place, ns(name)) is .Some(n) { Mac.real(n) } else { 0.0 } }
+
+priv fn screen_sizes() -> Vec<Size> needs { Mac } {
+    let all = Mac.screens(Mac.screen_class())
+    let out: Vec<Size> = []
+    for i in 0..Mac.count(all) {
+        let f = Mac.frame(Mac.at(all, i))
+        out.push(Size { w: f.w, h: f.h })
+    }
+    out
+}
+
+/// Whether an app asks macOS not to turn the screen off.
+pub fn keeps_screen_on(process: i32) -> bool needs { Mac } {
+    let all = 0u64
+    if Mac.awake_for(mut all) != 0 || all == 0 { return false }
+    let apps = Obj { raw: all }
+    defer Mac.release_cf(apps)
+    let .Some(asked) = Mac.get(apps, Mac.whole_number(Mac.number_class(), process)) else { return false }
+    for i in 0..Mac.count(asked) {
+        let one = Mac.at(asked, i)
+        let kind = if Mac.get(one, ns("AssertType")) is .Some(name) { text_of(name) } else { "" }
+        // The second one is its old name, which browsers still use.
+        if kind != "PreventUserIdleDisplaySleep" && kind != "NoDisplaySleepAssertion" { continue }
+        if Mac.get(one, ns("AssertLevel")) is .Some(level) && Mac.whole(level) != 0 { return true }
+    }
+    false
+}
+
+/// The name and the icon of an app, or `None` when it isn't on this Mac.
+pub fn describe_app(id: str) -> Option<(str, Obj)> needs { Mac } {
+    let workspace = Mac.workspace(Mac.workspace_class())
+    let .Some(place) = Mac.app_place(workspace, ns(id)) else { return .None }
+    let path = Mac.path(place)
+    let name = text_of(Mac.shown_name(Mac.files(Mac.files_class()), path))
+    .Some((if name.ends_with(".app") { name[0..name.len() - 4].clone() } else { name }, Mac.icon_of(workspace, path)))
 }
 
 /// The time of the week here.

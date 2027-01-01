@@ -22,6 +22,7 @@ extern service Stage {
     @objc("sendAction:to:") fn send(o: breakula.Obj, action: breakula.Selector, to: breakula.Obj) -> bool
     @objc("menuNeedsUpdate:") fn open(o: breakula.Obj, menu: breakula.Obj)
     @objc("setDoubleValue:") fn slide(o: breakula.Obj, to: f64)
+    @objc("endActivity:") fn end_activity(p: breakula.Obj, activity: breakula.Obj)
     @objc("performSelector:withObject:afterDelay:inModes:") fn later(o: breakula.Obj, what: breakula.Selector, with: Option<breakula.Obj>, seconds: f64, modes: breakula.Obj)
 }
 
@@ -48,7 +49,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         breakula.Mac.finish_launching(breakula.app())
         kit.hearer.listen()
         defer Stage.forget(store(), breakula.ns(SUITE))
-        if only_menu { open_menu(kit) } else { breaks(kit) + menus(kit) + openings(kit) + settings(kit) + older(kit) + hours(kit) + news(kit) }
+        if only_menu { open_menu(kit) } else { breaks(kit) + menus(kit) + openings(kit) + settings(kit) + older(kit) + hours(kit) + labs(kit) + news(kit) }
     } }
     if wrong == 0 { 0 } else { 1 }
 }
@@ -202,7 +203,7 @@ fn breaks(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.Stdi
     s.tick()
     hurry(mut s)
     s.settings.calls = true
-    s.timer.called = .Some(breakula.clock_now())
+    s.timer.busy = .Some((.Call, breakula.clock_now()))
     s.tick()
     wrong += expect(s.bar.is_none() && read_menu(s).starts_with("|Your break waits for your call to end|"), "a call takes the bar away, and the menu says why")
     s.settings.calls = false
@@ -515,6 +516,48 @@ fn hours(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.Stdio
     s.settings.has_hours = true
     s.tick()
     wrong + expect(read_menu(s).starts_with("|Outside of working hours|"), "there are no breaks outside of them")
+}
+
+/// What is being tried, and what macOS has to say for it.
+fn labs(kit: breakula.Kit) -> u64 needs { Rehearsing, std.Unsafe, std.sys.Stdio } {
+    Stage.forget(store(), breakula.ns(SUITE))
+    let s = start(kit)
+    let wrong = expect(!s.settings.minds_front(), "nothing is tried until it's turned on")
+    s.obey(.Preferences)
+    if s.preferences is .Some(p) { breakula.Mac.select_tab(p.tabs, 4) }
+    s.obey(.Tab)
+    use_control(mut s, .WaitsForVideos) { o => breakula.Mac.set_state(o, 1) }
+    wrong += expect(s.settings.videos && !s.settings.games && !s.settings.waits_for_apps, "each has a switch of its own")
+    use_control(mut s, .WaitsForGames) { o => breakula.Mac.set_state(o, 1) }
+    use_control(mut s, .WaitsForApps) { o => breakula.Mac.set_state(o, 1) }
+    for id in ["com.apple.Chess", "com.example.gone"] { s.settings.add_app(id) }
+    s.settings.save(store())
+    s.obey(.Tab)
+    wrong += expect(breakula.Settings.load(store(), false) == s.settings, "they are there when the app opens again")
+    let named = if s.preferences is .Some(p) { shows(p.page.view, "com.example.gone") && !shows(p.page.view, "com.apple.Chess") } else { false }
+    wrong += expect(named, "an app has its name, or its identifier when it isn't here")
+    if s.preferences is .Some(p) && !p.page.apps.is_empty() { let _ = Stage.send(p.page.apps[0], kit.hearer.action, kit.hearer.target) }
+    settle(mut s)
+    wrong += expect(s.settings.apps == ["com.example.gone"], "an app can be taken off the list")
+    // Each alone, since somebody may watch a film while this runs.
+    for (on, line) in [(breakula.Busy.Video, "Your break waits for the video to end"), (.Game, "Your break waits for you to leave the game"), (.App, "Your break waits for you to leave this app")] {
+        s.settings.videos = on == .Video
+        s.settings.games = on == .Game
+        s.settings.waits_for_apps = on == .App
+        s.timer.due = breakula.clock_now()
+        s.timer.busy = .Some((on, breakula.clock_now()))
+        s.tick()
+        wrong += expect(s.bar.is_none() && read_menu(s).starts_with("|$line|"), "the menu says: $line")
+    }
+    let process = breakula.Mac.process(breakula.Mac.process_class())
+    let own = breakula.Mac.process_id(process)
+    let before = breakula.keeps_screen_on(own)
+    // What a player of videos asks for.
+    let activity = breakula.Mac.retain(breakula.Mac.begin_activity(process, 1 << 40, breakula.ns("Rehearsal")))
+    let during = breakula.keeps_screen_on(own)
+    Stage.end_activity(process, activity)
+    breakula.Mac.release(activity)
+    wrong + expect(!before && during && !breakula.keeps_screen_on(own), "macOS says who keeps the screen on")
 }
 
 /// What macOS says gets to the timer.

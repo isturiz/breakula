@@ -2,8 +2,8 @@ namespace breakula
 
 priv const START: i64 = 1_000_000
 
-/// Someone at a Mac. They move the mouse all the time unless `idle` says otherwise, and type when `keys` does. `looks` counts how often the app woke up, and `epoch` is the Unix time in milliseconds when their clock began.
-priv struct Sitting { timer: Timer, s: Settings, now: i64, asleep: i64 = 0, idle: i64 = 0, open: bool = true, call: bool = false, keys: bool = false, looks: u64 = 0, epoch: i64 = 1_800_000_000_400 }
+/// Someone at a Mac, with the app `front`. They move the mouse all the time unless `idle` says otherwise, and type when `keys` does. `looks` counts how often the app woke up, and `epoch` is the Unix time in milliseconds when their clock began.
+priv struct Sitting { timer: Timer, s: Settings, now: i64, asleep: i64 = 0, idle: i64 = 0, open: bool = true, call: bool = false, front: Front = Front {}, keys: bool = false, looks: u64 = 0, epoch: i64 = 1_800_000_000_400 }
 
 priv fn sit(s: Settings) -> Sitting {
     let copy = Settings.first(false)
@@ -14,7 +14,11 @@ priv fn sit(s: Settings) -> Sitting {
 priv fn Sitting.moment(d: Sitting) -> Moment {
     let m = Moment { now: d.now, awake: d.now - d.asleep, idle: d.idle, typed: if d.keys { 0 } else { HOUR }, open: d.open }
     // As the app does, which asks macOS only then.
-    if d.timer.minds_call(m, d.s) { m.call = d.call }
+    if d.timer.minds_busy(m, d.s) {
+        let (busy, here) = d.s.judge(d.call, d.front)
+        m.busy = busy
+        m.here = here
+    }
     m
 }
 
@@ -292,7 +296,7 @@ test "nothing comes during a call, and the bar comes after it" {
     d.call = true
     assert d.wait(MINUTE * 40).is_empty()
     assert d.timer.phase == .Working
-    assert d.timer.status(d.moment()) == .OnCall
+    assert d.timer.status(d.moment()) == .Waiting { on: .Call }
     d.call = false
     let _ = d.wait(CALM)
     assert d.timer.phase is .Asking { .. }
@@ -464,17 +468,139 @@ test "calls and typing hardly wake the app" {
 test "whether there is a call is asked only when it matters" {
     let d = sit(Settings.first(false))
     let _ = d.wait(MINUTE * 27)
-    assert !d.timer.minds_call(d.moment(), d.s)
+    assert !d.timer.minds_busy(d.moment(), d.s)
     let _ = d.wait(MINUTE)
-    assert d.timer.minds_call(d.moment(), d.s)
+    assert d.timer.minds_busy(d.moment(), d.s)
     d.timer.lock(d.now)
-    assert !d.timer.minds_call(d.moment(), d.s)
+    assert !d.timer.minds_busy(d.moment(), d.s)
     d.timer.unlock()
     let _ = d.timer.begin(d.now, d.s)
-    assert !d.timer.minds_call(d.moment(), d.s)
+    assert !d.timer.minds_busy(d.moment(), d.s)
     d.timer.turn_off(.Always, d.now + HOUR, d.s)
     d.now += HOUR * 2
-    assert !d.timer.minds_call(d.moment(), d.s)
+    assert !d.timer.minds_busy(d.moment(), d.s)
+}
+
+/// Settings with all that is being tried.
+priv fn trying() -> Settings {
+    let s = Settings.first(false)
+    s.videos = true
+    s.games = true
+    s.waits_for_apps = true
+    s.apps = ["com.example.keynote"]
+    s
+}
+
+priv const FILM: Front = Front { id: "com.example.browser", plays: true, full: true }
+priv const GAME: Front = Front { id: "com.example.game", game: true, plays: true, full: true }
+priv const TALK: Front = Front { id: "com.example.keynote" }
+
+test "breaks wait for videos and games in full screen, and for apps that are listed" {
+    for (front, on) in [(FILM, Busy.Video), (GAME, .Game), (TALK, .App)] {
+        let d = sit(trying())
+        d.front = front.clone()
+        assert d.wait(HOUR * 2).is_empty()
+        assert d.timer.status(d.moment()) == .Waiting { on }
+        d.front = Front {}
+        let _ = d.wait(CALM)
+        assert d.timer.phase is .Asking { .. } && d.timer.late
+        // One that begins while the bar asks takes it away.
+        d.front = front.clone()
+        assert d.wait(SECOND * 15).is_empty()
+        assert d.timer.phase == .Working
+    }
+}
+
+test "at first breaks wait for none of them" {
+    for front in [FILM, GAME, TALK] {
+        let d = sit(Settings.first(false))
+        d.front = front.clone()
+        assert d.wait(MINUTE * 30) == [.Began]
+    }
+}
+
+test "who watches a film without touching anything hasn't left, and the break comes after it" {
+    let d = sit(trying())
+    let _ = d.wait(MINUTE * 10)
+    d.front = FILM.clone()
+    assert d.wait(HOUR * 2, false).is_empty()
+    assert d.timer.status(d.moment()) == .Waiting { on: .Video }
+    d.front.plays = false
+    let _ = d.wait(BUSY_PEEK + CALM, false)
+    assert d.timer.phase is .Asking { .. } && d.timer.rested == START
+}
+
+test "who leaves after a film has a break" {
+    let d = sit(trying())
+    d.front = FILM.clone()
+    let _ = d.wait(HOUR, false)
+    d.front.plays = false
+    assert d.wait(PATIENCE, false).is_empty()
+    // Out of the room, with the bar on the screen.
+    d.timer.lock(d.now)
+    let _ = d.wait(MINUTE * 6, false)
+    d.timer.unlock()
+    d.idle = 0
+    assert d.look() == [.Rested { away: MINUTE * 6 }]
+}
+
+test "a video in a window keeps no break waiting, and isn't one either" {
+    let d = sit(trying())
+    d.front = Front { full: false, ..FILM }
+    assert d.wait(MINUTE * 28, false).is_empty()
+    assert d.timer.phase == .Asking { since: START + MINUTE * 28 }
+    assert d.wait(PATIENCE + COUNTDOWN, false) == [.Began]
+}
+
+test "an app that is listed can stay in front of nobody" {
+    let d = sit(trying())
+    d.front = TALK.clone()
+    let _ = d.wait(MINUTE * 40)
+    assert d.wait(MINUTE * 6, false).is_empty()
+    d.idle = 0
+    let found = d.look()
+    assert found.len() == 1 && found[0] is .Rested { .. }
+    assert d.left() == MINUTE * 28
+}
+
+test "what is turned off stops keeping a break waiting at once" {
+    for front in [FILM, GAME, TALK] {
+        let d = sit(trying())
+        d.front = front.clone()
+        let _ = d.wait(MINUTE * 30)
+        d.s.videos = false
+        d.s.games = false
+        d.s.waits_for_apps = false
+        let _ = d.look()
+        assert d.timer.phase is .Asking { .. }
+    }
+}
+
+test "a film hardly wakes the app" {
+    let d = sit(trying())
+    d.front = FILM.clone()
+    let _ = d.wait(MINUTE * 28, false)
+    d.looks = 0
+    let _ = d.wait(HOUR, false)
+    assert d.looks <= 241
+}
+
+test "what the app in front does" {
+    let s = trying()
+    assert s.judge(false, FILM) == (.Some(.Video), true) && s.judge(false, GAME) == (.Some(.Game), true) && s.judge(false, TALK) == (.Some(.App), false)
+    assert s.judge(true, FILM) == (.Some(.Call), true)
+    assert s.judge(false, Front { full: false, ..FILM }) == (.None, true)
+    // A paused film, a game in a window and something else in full screen.
+    assert s.judge(false, Front { plays: false, ..FILM }) == (.None, false)
+    assert s.judge(false, Front { full: false, ..GAME }) == (.None, false)
+    assert s.judge(false, Front { id: "com.example.editor", full: true }) == (.None, false)
+    // A game isn't a video, though it keeps the screen on.
+    s.games = false
+    assert s.judge(false, GAME) == (.None, false)
+    let first = Settings.first(false)
+    assert !first.minds_front() && first.may_wait()
+    first.waits_for_apps = true
+    assert !first.minds_front()
 }
 
 test "the countdown goes on while the app is closed" {
@@ -600,7 +726,7 @@ test "nothing is kept when nothing counts down" {
     // The break is due, and only waits for the call.
     d.call = true
     let _ = d.wait(MINUTE * 30)
-    assert d.timer.status(d.moment()) == .OnCall && d.kept() == .None
+    assert d.timer.status(d.moment()) == .Waiting { on: .Call } && d.kept() == .None
     let _ = d.reopen(MINUTE)
     assert d.left() == MINUTE * 28
 }

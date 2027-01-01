@@ -25,6 +25,10 @@ test "settings are read as they were written" {
     s.calls = false
     s.types = false
     s.keeps = false
+    s.videos = true
+    s.games = true
+    s.waits_for_apps = true
+    s.apps = ["com.apple.iWork.Keynote", "com.valvesoftware.steam"]
     s.week[6] = Day { on: true, spans: [Span { from: 0, to: 60 }, Span { from: 1320, to: 120 }] }
     assert copy_of(s) == s
 }
@@ -37,6 +41,14 @@ test "what can't be understood changes nothing" {
     ]
     for (name, value) in bad { s.take(name, value) }
     assert s == Settings.first(false)
+}
+
+test "apps are listed once" {
+    let s = Settings.first(false)
+    for id in ["com.example.one", "", "com.example.two", "com.example.one", "not one"] { s.add_app(id) }
+    assert s.apps == ["com.example.one", "com.example.two"]
+    s.take("appsToWaitFor", "")
+    assert s.apps.is_empty()
 }
 
 test "times have limits" {

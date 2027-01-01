@@ -1,0 +1,58 @@
+/// What breaks wait for, besides the time.
+namespace breakula
+
+/// What macOS says of the app in front.
+@derive(Eq, Show)
+pub struct Front {
+    /// What macOS knows it by, or nothing when it has no identifier.
+    pub id: str = ""
+    /// Whether it says of itself that it's a game.
+    pub game: bool = false
+    /// Whether it keeps the screen on, as apps do while they play a video.
+    pub plays: bool = false
+    /// Whether it's in full screen.
+    pub full: bool = false
+}
+
+/// Whether breaks wait for anything that macOS has to be asked about.
+pub fn Settings.may_wait(s: Settings) -> bool { s.calls || s.minds_front() }
+
+/// Whether it matters which app is in front.
+pub fn Settings.minds_front(s: Settings) -> bool { s.videos || s.games || (s.waits_for_apps && !s.apps.is_empty()) }
+
+pub fn Settings.waits_for(s: Settings, what: Busy) -> bool {
+    match what {
+        .Call => s.calls
+        .Video => s.videos
+        .Game => s.games
+        .App => s.waits_for_apps
+    }
+}
+
+/// What a break has to wait for now, and whether somebody is here for sure.
+///
+/// A video in a window keeps no break waiting, since it can go on for a whole afternoon, but who watches it hasn't left. An app that is only listed says nothing of that: it stays in front when they go for a coffee.
+pub fn Settings.judge(s: Settings, call: bool, f: Front) -> (Option<Busy>, bool) {
+    // Games keep the screen on too.
+    let video = s.videos && f.plays && !f.game
+    let game = s.games && f.game && f.full
+    let what: Option<Busy> = if s.calls && call { .Some(.Call) } else if video && f.full { .Some(.Video) } else if game { .Some(.Game) } else if s.waits_for_apps && s.apps.contains(f.id) { .Some(.App) } else { .None }
+    (what, s.calls && call || video || game)
+}
+
+/// A window that can be seen, counted from the top left of the first screen.
+@derive(Copy, Eq, Show)
+pub struct Pane { pub process: i32, pub layer: i32, pub place: Rect }
+
+/// The layers of the picture on the desktop and of the icons on it.
+priv const DESKTOP: [i32; 2] = [-2_147_483_625, -2_147_483_603]
+
+/// Whether the app of this process is in full screen. macOS gives such a window a space of its own, which has no desktop behind, and there it's no larger than one that only fills the screen: both leave room for the notch. Some games cover the whole screen without such a space.
+pub fn is_full(process: i32, panes: Vec<Pane>, screens: Vec<Size>) -> bool {
+    let largest = Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    for p in panes { if p.process == process && p.layer >= 0 && p.place.w * p.place.h > largest.w * largest.h { largest = p.place } }
+    if largest.w <= 0.0 { return false }
+    if screens.any({ s => s.w == largest.w && s.h == largest.h }) { return true }
+    let middle = Point { x: largest.x + largest.w / 2.0, y: largest.y + largest.h / 2.0 }
+    !panes.any({ p => DESKTOP.any({ l => l == p.layer }) && p.place.contains(middle) })
+}

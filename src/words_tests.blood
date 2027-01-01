@@ -14,7 +14,7 @@ test "times in words" {
 }
 
 test "a line of the menu knows what to say later" {
-    let all: [Status; 7] = [.Next { left: MINUTE * 28 }, .Asking, .Resting { left: MINUTE }, .Off, .OffFor { left: HOUR }, .Closed, .OnCall]
+    let all: [Status; 10] = [.Next { left: MINUTE * 28 }, .Asking, .Resting { left: MINUTE }, .Off, .OffFor { left: HOUR }, .Closed, .Waiting { on: .Call }, .Waiting { on: .Video }, .Waiting { on: .Game }, .Waiting { on: .App }]
     for s in all { for spanish in [false, true] { assert status_text(s.number(5_000, spanish), 5_000) == s.text(spanish) } }
     let next = Status.Next { left: MINUTE * 28 }.number(5_000, false)
     assert status_text(next, 5_000 + MINUTE * 20) == "Next break in 8 minutes"
@@ -30,4 +30,12 @@ test "each command has a number of its own" {
 test "hours have numbers too" {
     for h in [HourField { day: 0, span: 0, part: .On }, HourField { day: 6, span: 3, part: .CopyAll }] { assert HourField.from_number(h.number()) == .Some(h) }
     assert HourField.from_number(Command.Quit.number()) == .None
+}
+
+test "and so have the apps on the list" {
+    for i in [0u64, 7, 300] {
+        assert app_from_number(app_number(i)) == .Some(i)
+        assert Command.from_number(app_number(i)) == .None && HourField.from_number(app_number(i)) == .None
+    }
+    assert app_from_number(HourField { day: 6, span: 3, part: .CopyAll }.number()) == .None
 }

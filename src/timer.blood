@@ -13,9 +13,9 @@ pub const COUNTDOWN: i64 = 60_000
 priv const MOST: i64 = 600_000
 /// How often to look whether someone came back.
 priv const PEEK: i64 = 3_000
-/// How often to look whether a call goes on.
-priv const CALL_PEEK: i64 = 15_000
-/// A call is over only when it hasn't been seen for this long, which takes two looks. An app can let go of the microphone for a moment.
+/// How often to look whether a call goes on, or whatever else a break waits for.
+priv const BUSY_PEEK: i64 = 15_000
+/// A call is over only when it hasn't been seen for this long, which takes two looks. An app can let go of the microphone for a moment, and there is one between two videos.
 pub const CALM: i64 = 20_000
 /// Nobody is typing when the last key was this long ago.
 pub const PAUSE: i64 = 5_000
@@ -38,6 +38,16 @@ pub enum Off {
     Always
 }
 
+/// What a break waits for.
+@derive(Copy, Eq, Show)
+pub enum Busy {
+    Call
+    Video
+    Game
+    /// An app that the user chose is in front.
+    App
+}
+
 /// What the timer has to know of the world. All times are in milliseconds.
 @derive(Copy, Eq, Show)
 pub struct Moment {
@@ -49,8 +59,10 @@ pub struct Moment {
     pub idle: i64 = 0
     /// Since the last key.
     pub typed: i64 = HOUR
-    /// Whether there is a call. It's needed only when `Timer.minds_call` says so.
-    pub call: bool = false
+    /// What a break has to wait for. This and `here` are needed only when `Timer.minds_busy` says so.
+    pub busy: Option<Busy> = .None
+    /// Whether somebody is here for sure, also without touching anything, as in a call.
+    pub here: bool = false
     /// Whether these are working hours.
     pub open: bool = true
     /// How long until that may change.
@@ -72,8 +84,8 @@ pub enum Event {
 @derive(Copy, Eq, Show)
 pub enum Status {
     Next { left: i64 }
-    /// It's time for a break, but there is a call.
-    OnCall
+    /// It's time for a break, but it waits for this.
+    Waiting { on: Busy }
     Asking
     Resting { left: i64 }
     Off
@@ -87,7 +99,7 @@ pub struct Timer {
     /// When the next break begins, while nothing keeps it from beginning.
     pub due: i64
     pub snoozes: u64 = 0
-    /// Whether a break was put off, skipped or kept waiting by a call since the last one.
+    /// Whether a break was put off, skipped or kept waiting by a call or the like since the last one.
     pub late: bool = false
     /// When the last break ended, or the work began.
     pub rested: i64
@@ -95,8 +107,10 @@ pub struct Timer {
     priv locked: Option<i64> = .None
     /// Since when nobody is here.
     priv away: Option<i64> = .None
-    /// When a call was seen for the last time.
-    called: Option<i64> = .None
+    /// What a break had to wait for when something was seen for the last time, and when that was.
+    busy: Option<(Busy, i64)> = .None
+    /// When somebody was here for sure for the last time.
+    priv here: Option<i64> = .None
     /// Since when a break that would begin waits for somebody to stop typing.
     priv typing: Option<i64> = .None
     priv last: Moment
@@ -162,10 +176,12 @@ pub fn Timer.step(mut t: Timer, seen: Moment, s: Settings) -> Vec<Event> {
     let slept = (seen.now - t.last.now) - (seen.awake - t.last.awake)
     // Who waited for a pause still does only if this step says so again.
     let waited = std.mem.replace(mut t.typing, .None)
-    if seen.call { t.called = .Some(seen.now) }
-    if !s.calls { t.called = .None }
-    // Who listens in a call is here, also without touching anything.
-    let m = if t.called is .Some(time) { Moment { idle: std.num.min(seen.idle, seen.now - time), ..seen } } else { seen }
+    if seen.busy is .Some(what) { t.busy = .Some((what, seen.now)) }
+    if t.busy is .Some((what, _)) && !s.waits_for(what) { t.busy = .None }
+    if seen.here { t.here = .Some(seen.now) }
+    if !s.may_wait() { t.here = .None }
+    // Who listens in a call or watches a video is here, also without touching anything.
+    let m = if t.here is .Some(time) { Moment { idle: std.num.min(seen.idle, seen.now - time), ..seen } } else { seen }
     t.last = m
     if t.off is .Until { time } && m.now >= time { t.turn_on(m.now, s) }
     if t.phase is .Resting { until, .. } {
@@ -190,8 +206,8 @@ pub fn Timer.step(mut t: Timer, seen: Moment, s: Settings) -> Vec<Event> {
             t.phase = .Asking { since: m.now }
         }
     }
-    if t.on_call(m.now) {
-        // A bar that is there already goes away, and comes back after the call.
+    if t.waits_on(m.now).is_some() {
+        // A bar that is there already goes away, and comes back afterwards.
         if t.phase is .Asking { .. } { t.phase = .Working }
         if m.now >= t.due { t.late = true }
         return out
@@ -217,12 +233,12 @@ priv fn Timer.waits(mut t: Timer, waited: Option<i64>, m: Moment, s: Settings) -
     true
 }
 
-/// Whether there is a call, or there was one just now.
-priv fn Timer.on_call(t: Timer, now: i64) -> bool { if t.called is .Some(time) { now - time < CALM } else { false } }
+/// What a break has to wait for, now or a moment ago.
+priv fn Timer.waits_on(t: Timer, now: i64) -> Option<Busy> { if t.busy is .Some((what, time)) && now - time < CALM { .Some(what) } else { .None } }
 
-/// Whether `Moment.call` changes anything now. macOS takes a while to find out, so nobody asks before.
-pub fn Timer.minds_call(t: Timer, m: Moment, s: Settings) -> bool {
-    if !s.calls || t.off != .No || !m.open || t.locked.is_some() { return false }
+/// Whether `Moment.busy` and `Moment.here` change anything now. macOS takes a while to find out, so nobody asks before.
+pub fn Timer.minds_busy(t: Timer, m: Moment, s: Settings) -> bool {
+    if !s.may_wait() || t.off != .No || !m.open || t.locked.is_some() { return false }
     match t.phase {
         .Working => m.now >= t.due || (s.smart && t.away.is_none() && m.idle >= s.idle_for)
         .Asking { .. } => true
@@ -248,7 +264,7 @@ pub fn Timer.next(t: Timer, s: Settings) -> i64 {
     if t.typing is .Some(since) { return std.num.min(now + PAUSE - t.last.typed, since + MOST_TYPING) }
     if t.phase is .Asking { since } {
         if now >= since + PATIENCE { return next_second(since + PATIENCE + COUNTDOWN, now) }
-        return if s.calls { std.num.min(since + PATIENCE, now + CALL_PEEK) } else { since + PATIENCE }
+        return if s.may_wait() { std.num.min(since + PATIENCE, now + BUSY_PEEK) } else { since + PATIENCE }
     }
     let at = now + MOST
     if t.off is .Until { time } { return std.num.min(at, time) }
@@ -256,10 +272,9 @@ pub fn Timer.next(t: Timer, s: Settings) -> i64 {
     if t.last.turns is .Some(left) { at = std.num.min(at, now + left) }
     if !t.last.open || t.locked.is_some() { return at }
     if t.away.is_some() { return std.num.min(at, now + PEEK) }
-    if t.called is .Some(time) && t.on_call(now) {
-        if t.due > now { at = std.num.min(at, t.due) }
-        return std.num.min(at, if t.last.call { now + CALL_PEEK } else { time + CALM })
-    }
+    if t.due > now { at = std.num.min(at, t.due) }
+    if t.last.here || t.last.busy.is_some() { return std.num.min(at, now + BUSY_PEEK) }
+    if t.busy is .Some((_, time)) && now - time < CALM { return std.num.min(at, time + CALM) }
     at = std.num.min(at, t.due)
     // The soonest that nobody can have been here for long enough. Looking then finds each time away.
     if s.smart { at = std.num.min(at, now + std.num.max(s.idle_for - t.last.idle, SECOND)) }
@@ -333,7 +348,7 @@ pub fn Timer.status(t: Timer, m: Moment) -> Status {
         .Working => match t.off {
             .Always => .Off
             .Until { time } => .OffFor { left: std.num.max(time - m.now, 0) }
-            .No => if !m.open { .Closed } else if m.now >= t.due && t.on_call(m.now) { .OnCall } else { .Next { left: std.num.max(t.due - m.now, 0) } }
+            .No => if !m.open { .Closed } else if m.now >= t.due && t.waits_on(m.now) is .Some(on) { .Waiting { on } } else { .Next { left: std.num.max(t.due - m.now, 0) } }
         }
     }
 }
